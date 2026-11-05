@@ -1,7 +1,22 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, UiPressArgument } from 'claude-code'
+import type { EngineInterface, Register, SessionRateLimit, UiPressArgument } from 'claude-code'
 
-import type { Background, Commit, CommitState, Entry, EntryStatus, GitOp, GitOpKind, Graph, GraphCommit, PaneTab, Place, Task, TaskStatus } from '../types'
+import type {
+  Background,
+  Commit,
+  CommitState,
+  Entry,
+  EntryStatus,
+  GitOp,
+  GitOpKind,
+  Graph,
+  GraphCommit,
+  PaneTab,
+  Place,
+  Task,
+  TaskStatus,
+  WeeklyLimit,
+} from '../types'
 
 const PANE = 'session-log'
 const TITLE = '指示の履歴'
@@ -24,6 +39,7 @@ const sessionOverview = atom({ plugin: 'session-log', key: 'overview' } as const
 const background = atom({ plugin: 'session-log', key: 'background' } as const, [])
 const paneTab = atom({ plugin: 'session-log', key: 'tab' } as const, 'history')
 const graph = atom({ plugin: 'session-log', key: 'graph' } as const, null)
+const weekly = atom({ plugin: 'session-log', key: 'weekly' } as const, null)
 
 const TITLE_MODEL = 'haiku'
 const TITLE_HISTORY = 4
@@ -281,8 +297,9 @@ const githubUrlOf = (remote: string | null) => {
   return matched ? `https://github.com/${matched[1]}/${matched[2]}` : null
 }
 
-type ChipKind = 'local' | 'cloud' | 'issue' | 'from' | 'worktree' | 'branch' | 'dirty' | 'ahead' | 'merged' | 'pushed'
-type Chip = { kind: ChipKind; text: string; href?: string }
+type ChipKind = 'local' | 'cloud' | 'issue' | 'from' | 'worktree' | 'branch' | 'dirty' | 'ahead' | 'merged' | 'pushed' | 'weekly'
+// color は種類の決まった色の代わりに使う色(週の利用枠は使った割合に応じて変える)
+type Chip = { kind: ChipKind; text: string; href?: string; color?: string }
 
 // 色は明るい配色でも暗い配色でも読める中間の濃さ。ブランチ名は太字にするのでアイコンだけ薄くする
 // icon は Lucide(ISC)の線画、emoji は SVG を描けないターミナルでの代わり
@@ -297,6 +314,7 @@ const CHIP_STYLE: Record<ChipKind, { color: string; name: string; emoji: string;
   ahead: { color: '#E0682C', name: '未マージ', emoji: '⬆️', icon: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>' },
   merged: { color: '#22A055', name: 'マージ済み', emoji: '✅', icon: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>' },
   pushed: { color: '#0EA5E9', name: 'push 済み', emoji: '☁️', icon: '<path d="m17 15-5.5 5.5L9 18"/><path d="M5 17.743A7 7 0 1 1 15.71 10h1.79a4.5 4.5 0 0 1 1.5 8.742"/>' },
+  weekly: { color: '#8A877F', name: '週制限', emoji: '📊', icon: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>' },
 }
 
 const ICON_SIZE = 14
@@ -322,7 +340,42 @@ const lineSvg = (color: string, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" ` +
   `stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
-const iconSvg = (kind: ChipKind) => lineSvg(CHIP_STYLE[kind].color, CHIP_STYLE[kind].icon)
+const RESET_AT = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+// 例: 11/9(日) 09:00
+const resetLabel = (iso: string) => {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return null
+  const part = (type: string) => RESET_AT.formatToParts(at).find(p => p.type === type)?.value ?? ''
+  return `${part('month')}/${part('day')}(${part('weekday')}) ${part('hour')}:${part('minute')}`
+}
+
+// 半分まではグレー、8割まではアンバー、それより上は赤
+const weeklyColor = (percent: number) => (percent >= 80 ? '#DC2626' : percent >= 50 ? '#D08A10' : '#8A877F')
+
+const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
+  const found = limits.find(limit => limit.kind === 'seven_day')
+  return found ? { percentUsed: found.percentUsed, resetsAt: found.resetsAt ?? null } : null
+}
+
+// 例: 週制限 23%(11/9(日) 09:00 リセット)
+const weeklyChip = (limit: WeeklyLimit): Chip => {
+  const reset = limit.resetsAt ? resetLabel(limit.resetsAt) : null
+  return {
+    kind: 'weekly',
+    text: `週制限 ${Math.round(limit.percentUsed)}%${reset ? `(${reset} リセット)` : ''}`,
+    color: weeklyColor(limit.percentUsed),
+  }
+}
+
+const iconSvg = (chip: Chip) => lineSvg(chip.color ?? CHIP_STYLE[chip.kind].color, CHIP_STYLE[chip.kind].icon)
 
 // 書き換えで消えた gone は作り直した側と二重になるので数えない
 const hasSessionCommits = (list: Entry[]) => list.some(entry => entry.commits.some(commit => commit.state !== 'gone'))
@@ -1061,6 +1114,9 @@ export const register: Register = on => {
     await update($, background, () => [])
     await refreshPlace($)
     void refreshGraph($).catch(() => {})
+    // 次に測られるまで空にならないよう、いま分かっている週の利用枠を読んでおく
+    const usage = await $.session.usage().catch(() => null)
+    if (usage) await update($, weekly, () => weeklyOf(usage.rateLimits))
 
     // 作業中だけ経過時間を進める
     $.clock.every(5000, async () => {
@@ -1071,6 +1127,15 @@ export const register: Register = on => {
       }
     })
 
+    return next(e)
+  })
+
+  // 利用枠が1ポイント動くたびに届く。週の枠が消えたら(サブスクリプションでなくなったなど)出さない
+  on('session.measure', async ($, e, next) => {
+    if (e.changed.includes('rateLimits')) {
+      const found = weeklyOf(e.rateLimits)
+      await update($, weekly, () => found)
+    }
     return next(e)
   })
 
@@ -1561,8 +1626,9 @@ export const register: Register = on => {
     const target = bandTarget(list)
     const waitCount = list.filter(isQueued).length
     const where = await read($, place)
+    const limit = await read($, weekly)
 
-    if (e.props.hasSurvey || (!target && !where)) {
+    if (e.props.hasSurvey || (!target && !where && !limit)) {
       return next(e)
     }
 
@@ -1585,22 +1651,26 @@ export const register: Register = on => {
       )
     }
 
+    // 週の利用枠はどこで動いていても同じアカウントのものなので、場所の項目の最後に添える
+    const chips = [...(where ? placeChips(where, hasSessionCommits(list)) : []), ...(limit ? [weeklyChip(limit)] : [])]
+
     // デスクトップは線画のアイコン、ターミナルは絵文字を添える。狭いときは項目の切れ目で折り返す
-    const placeRow = where && (
+    const placeRow = chips.length > 0 && (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-        {placeChips(where, hasSessionCommits(list)).map(chip => {
+        {chips.map(chip => {
           const style = CHIP_STYLE[chip.kind]
           const isBranch = chip.kind === 'branch'
+          const color = isBranch ? undefined : (chip.color ?? style.color)
           // Issue 番号は押すと GitHub の Issue を開く。開くのはリンクを受けた画面側
           const label = (
-            <Text bold={isBranch} color={isBranch ? undefined : style.color}>
+            <Text bold={isBranch} color={color}>
               {Svg ? '' : `${style.emoji} `}
               {chip.href ? <Link href={chip.href}>{chip.text}</Link> : chip.text}
             </Text>
           )
           return Svg ? (
             <Box key={chip.kind} flexDirection="row" alignItems="center" gap={1}>
-              <Svg source={iconSvg(chip.kind)} alt={style.name} width={ICON_SIZE} height={ICON_SIZE} />
+              <Svg source={iconSvg(chip)} alt={style.name} width={ICON_SIZE} height={ICON_SIZE} />
               {label}
             </Box>
           ) : (
