@@ -120,10 +120,9 @@ export type Graph = {
 
 export type PaneTab = 'history' | 'git'
 
-// アカウントの週の利用枠(seven_day)。使った割合(0〜100)と、枠が戻る時刻(ISO 8601。分からなければ null)
+// アカウントの週の利用枠(seven_day)。使った割合(0〜100)
 export type WeeklyLimit = {
   percentUsed: number
-  resetsAt: string | null
 }
 
 declare module 'claude-code' {

@@ -8,7 +8,7 @@ const context = { maxTokens: 200_000, usedTokens: null } as never
 const measure = (rateLimits: SessionRateLimit[]) => ({ context, rateLimits, changed: ['rateLimits' as const] })
 
 describe('帯の週の利用枠', () => {
-  test('週の枠の使用率とリセットの時刻を、日本時間で場所の行に出す', async ($, on) => {
+  test('週の枠は使用率だけを出し、リセットの時刻は出さない', async ($, on) => {
     const clock = setup(on)
     on('session.measure', (_$, e) => ({ changed: e.changed }))
 
@@ -21,7 +21,8 @@ describe('帯の週の利用枠', () => {
     )
 
     const shown = await bandText($)
-    expect(shown).toMatch(/週制限 23%\(11\/9\(月\) 09:00 リセット\)/)
+    expect(shown).toMatch(/📊 23%/)
+    expect(shown).not.toMatch(/リセット|11\/9/)
     // 5時間の枠は出さない
     expect(shown).not.toMatch(/61%/)
   })
@@ -32,7 +33,7 @@ describe('帯の週の利用枠', () => {
 
     await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 85 }]))
 
-    expect(await bandText($)).toMatch(/週制限 85%/)
+    expect(await bandText($)).toMatch(/📊 85%/)
   })
 
   test('週の枠が消えたら出さない', async ($, on) => {
@@ -43,6 +44,6 @@ describe('帯の週の利用枠', () => {
     await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 40 }]))
     await $.session.measure(measure([]))
 
-    expect(await bandText($)).not.toMatch(/週制限/)
+    expect(await bandText($)).not.toMatch(/📊/)
   })
 })

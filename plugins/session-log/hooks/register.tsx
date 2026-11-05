@@ -340,40 +340,20 @@ const lineSvg = (color: string, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" ` +
   `stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
-const RESET_AT = new Intl.DateTimeFormat('ja-JP', {
-  timeZone: 'Asia/Tokyo',
-  month: 'numeric',
-  day: 'numeric',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
-// 例: 11/9(日) 09:00
-const resetLabel = (iso: string) => {
-  const at = Date.parse(iso)
-  if (Number.isNaN(at)) return null
-  const part = (type: string) => RESET_AT.formatToParts(at).find(p => p.type === type)?.value ?? ''
-  return `${part('month')}/${part('day')}(${part('weekday')}) ${part('hour')}:${part('minute')}`
-}
-
 // 半分まではグレー、8割まではアンバー、それより上は赤
 const weeklyColor = (percent: number) => (percent >= 80 ? '#DC2626' : percent >= 50 ? '#D08A10' : '#8A877F')
 
 const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
   const found = limits.find(limit => limit.kind === 'seven_day')
-  return found ? { percentUsed: found.percentUsed, resetsAt: found.resetsAt ?? null } : null
+  return found ? { percentUsed: found.percentUsed } : null
 }
 
-// 例: 週制限 23%(11/9(日) 09:00 リセット)
-const weeklyChip = (limit: WeeklyLimit): Chip => {
-  const reset = limit.resetsAt ? resetLabel(limit.resetsAt) : null
-  return {
-    kind: 'weekly',
-    text: `週制限 ${Math.round(limit.percentUsed)}%${reset ? `(${reset} リセット)` : ''}`,
-    color: weeklyColor(limit.percentUsed),
-  }
-}
+// 何の数字かはアイコンで分かるので、割合だけ出す。例: 23%
+const weeklyChip = (limit: WeeklyLimit): Chip => ({
+  kind: 'weekly',
+  text: `${Math.round(limit.percentUsed)}%`,
+  color: weeklyColor(limit.percentUsed),
+})
 
 const iconSvg = (chip: Chip) => lineSvg(chip.color ?? CHIP_STYLE[chip.kind].color, CHIP_STYLE[chip.kind].icon)
 
@@ -1651,32 +1631,35 @@ export const register: Register = on => {
       )
     }
 
-    // 週の利用枠はどこで動いていても同じアカウントのものなので、場所の項目の最後に添える
-    const chips = [...(where ? placeChips(where, hasSessionCommits(list)) : []), ...(limit ? [weeklyChip(limit)] : [])]
+    // デスクトップは線画のアイコン、ターミナルは絵文字を添える
+    const chipView = (chip: Chip) => {
+      const style = CHIP_STYLE[chip.kind]
+      const isBranch = chip.kind === 'branch'
+      const color = isBranch ? undefined : (chip.color ?? style.color)
+      // Issue 番号は押すと GitHub の Issue を開く。開くのはリンクを受けた画面側
+      const label = (
+        <Text bold={isBranch} color={color}>
+          {Svg ? '' : `${style.emoji} `}
+          {chip.href ? <Link href={chip.href}>{chip.text}</Link> : chip.text}
+        </Text>
+      )
+      return Svg ? (
+        <Box key={chip.kind} flexDirection="row" alignItems="center" gap={1}>
+          <Svg source={iconSvg(chip)} alt={style.name} width={ICON_SIZE} height={ICON_SIZE} />
+          {label}
+        </Box>
+      ) : (
+        <Box key={chip.kind}>{label}</Box>
+      )
+    }
 
-    // デスクトップは線画のアイコン、ターミナルは絵文字を添える。狭いときは項目の切れ目で折り返す
-    const placeRow = chips.length > 0 && (
-      <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-        {chips.map(chip => {
-          const style = CHIP_STYLE[chip.kind]
-          const isBranch = chip.kind === 'branch'
-          const color = isBranch ? undefined : (chip.color ?? style.color)
-          // Issue 番号は押すと GitHub の Issue を開く。開くのはリンクを受けた画面側
-          const label = (
-            <Text bold={isBranch} color={color}>
-              {Svg ? '' : `${style.emoji} `}
-              {chip.href ? <Link href={chip.href}>{chip.text}</Link> : chip.text}
-            </Text>
-          )
-          return Svg ? (
-            <Box key={chip.kind} flexDirection="row" alignItems="center" gap={1}>
-              <Svg source={iconSvg(chip)} alt={style.name} width={ICON_SIZE} height={ICON_SIZE} />
-              {label}
-            </Box>
-          ) : (
-            <Box key={chip.kind}>{label}</Box>
-          )
-        })}
+    // 場所の札は狭いと項目の切れ目で折り返す。週の利用枠はアカウントのものなので、場所とは分けて右上に置く
+    const placeRow = (where || limit) && (
+      <Box flexDirection="row" gap={2}>
+        <Box flexDirection="row" flexWrap="wrap" columnGap={2} flexGrow={1} flexShrink={1} minWidth={0}>
+          {where && placeChips(where, hasSessionCommits(list)).map(chipView)}
+        </Box>
+        {limit && <Box flexShrink={0}>{chipView(weeklyChip(limit))}</Box>}
       </Box>
     )
 
