@@ -1,11 +1,31 @@
-import { describe, expect, test } from 'claude-code/testing'
-import type { SessionRateLimit } from 'claude-code'
+import { describe, expect, mock, test } from 'claude-code/testing'
+import type { On, SessionRateLimit } from 'claude-code'
 
-import { bandText, setup, submit } from './helpers'
+import { PLUGIN, bandText, setup, submit } from './helpers'
+import type { Engine } from './helpers'
 
 const context = { maxTokens: 200_000, usedTokens: null } as never
 
 const measure = (rateLimits: SessionRateLimit[]) => ({ context, rateLimits, changed: ['rateLimits' as const] })
+
+// 週の札の文字と色。帯の Text から % を含むものを拾う
+const weeklyText = async ($: Engine) => {
+  const ui = await $.ui.mount({
+    plugin: PLUGIN,
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey: false, isWorking: true, maxRows: 20, bodyColumns: 100 },
+  } as never)
+  const found = (await ui.findAll({ type: 'Text' })).find(element => element.text.includes('%'))
+  await ui.unmount()
+  return { text: found?.text ?? '', color: found?.props.color }
+}
+
+// 水曜 09:00(日本時間)リセットの週
+const WED_RESET = '2026-11-11T00:00:00Z'
+const GRAY = '#8A877F'
+const AMBER = '#D08A10'
+const RED = '#DC2626'
 
 describe('帯の週の利用枠', () => {
   test('週の枠は使用率だけを出し、リセットの時刻は出さない', async ($, on) => {
@@ -46,4 +66,50 @@ describe('帯の週の利用枠', () => {
 
     expect(await bandText($)).not.toMatch(/📊/)
   })
+
+  describe('曜日ごとの目安', () => {
+    const at = async ($: Engine, on: On, now: string, percentUsed: number, resetsAt = WED_RESET) => {
+      mock.clock(on, { now: Date.parse(now) })
+      on('session.measure', (_$, e) => ({ changed: e.changed }))
+      await $.session.measure(measure([{ kind: 'seven_day', percentUsed, resetsAt }]))
+      return weeklyText($)
+    }
+
+    test('金曜は目安 35% を使用率の後ろに出す', async ($, on) => {
+      // 金曜 12:00
+      expect((await at($, on, '2026-11-06T03:00:00Z', 30)).text).toMatch(/30%\/35%/)
+    })
+
+    test('リセット直後の水曜は 7%', async ($, on) => {
+      // 水曜 10:00(リセットの1時間後)。次のリセットは翌週の水曜
+      expect((await at($, on, '2026-11-11T01:00:00Z', 2, '2026-11-18T00:00:00Z')).text).toMatch(/2%\/7%/)
+    })
+
+    test('火曜は 91%', async ($, on) => {
+      expect((await at($, on, '2026-11-10T03:00:00Z', 80)).text).toMatch(/80%\/91%/)
+    })
+
+    test('リセット前の水曜は 98%', async ($, on) => {
+      // 水曜 08:00(リセットの1時間前)
+      expect((await at($, on, '2026-11-10T23:00:00Z', 95)).text).toMatch(/95%\/98%/)
+    })
+
+    test('目安までならグレー。使用率が半分を超えていても目安以下ならグレー', async ($, on) => {
+      // 月曜・目安 77%
+      expect((await at($, on, '2026-11-09T03:00:00Z', 60)).color).toBe(GRAY)
+    })
+
+    test('目安を 10 ポイントまで超えたらアンバー', async ($, on) => {
+      expect((await at($, on, '2026-11-06T03:00:00Z', 45)).color).toBe(AMBER)
+    })
+
+    test('色は出している数字で決める。35.4% は 35%/35% と出すのでグレー', async ($, on) => {
+      expect(await at($, on, '2026-11-06T03:00:00Z', 35.4)).toEqual({ text: expect.stringMatching(/35%\/35%/), color: GRAY })
+    })
+
+    test('目安を 10 ポイントより多く超えたら赤', async ($, on) => {
+      expect((await at($, on, '2026-11-06T03:00:00Z', 46)).color).toBe(RED)
+    })
+  })
 })
+

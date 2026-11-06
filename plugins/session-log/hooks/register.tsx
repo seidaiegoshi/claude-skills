@@ -340,20 +340,44 @@ const lineSvg = (color: string, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" ` +
   `stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
-// 半分まではグレー、8割まではアンバー、それより上は赤
-const weeklyColor = (percent: number) => (percent >= 80 ? '#DC2626' : percent >= 50 ? '#D08A10' : '#8A877F')
+const DAY_MS = 24 * 60 * 60 * 1000
+const JST_MS = 9 * 60 * 60 * 1000
+const jstDay = (ms: number) => Math.floor((ms + JST_MS) / DAY_MS)
+
+// 曜日ごとの使用率の目安。リセットの日は前後で 7% ずつ、ほかの日は 14% ずつ使う。
+// 例: 水曜リセットなら 水 7・木 21・…・火 91・リセット前の水 98
+const weeklyTarget = (resetsAt: string | null, at: number) => {
+  const reset = resetsAt ? Date.parse(resetsAt) : Number.NaN
+  if (Number.isNaN(reset) || reset <= at) return null
+  const daysLeft = jstDay(reset) - jstDay(at)
+  if (daysLeft > 7) return null
+  return daysLeft === 0 ? 98 : 7 + 14 * (7 - daysLeft)
+}
+
+// 目安までならグレー、目安を 10 ポイントまで超えたらアンバー、それより上は赤。
+// 目安が分からないときは使用率だけで、半分までグレー・8割までアンバー・その上は赤
+const weeklyColor = (percent: number, target: number | null) => {
+  const over = target === null ? null : percent - target
+  if (over === null) return percent >= 80 ? '#DC2626' : percent >= 50 ? '#D08A10' : '#8A877F'
+  return over > 10 ? '#DC2626' : over > 0 ? '#D08A10' : '#8A877F'
+}
 
 const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
   const found = limits.find(limit => limit.kind === 'seven_day')
-  return found ? { percentUsed: found.percentUsed } : null
+  return found ? { percentUsed: found.percentUsed, resetsAt: found.resetsAt ?? null } : null
 }
 
-// 何の数字かはアイコンで分かるので、割合だけ出す。例: 23%
-const weeklyChip = (limit: WeeklyLimit): Chip => ({
-  kind: 'weekly',
-  text: `${Math.round(limit.percentUsed)}%`,
-  color: weeklyColor(limit.percentUsed),
-})
+// 何の数字かはアイコンで分かるので、使用率/今日の目安だけ出す。例: 23%/35%
+const weeklyChip = (limit: WeeklyLimit, at: number): Chip => {
+  const used = Math.round(limit.percentUsed)
+  // 前の版で覚えた値には resetsAt が無い
+  const target = weeklyTarget(limit.resetsAt ?? null, at)
+  return {
+    kind: 'weekly',
+    text: target === null ? `${used}%` : `${used}%/${target}%`,
+    color: weeklyColor(used, target),
+  }
+}
 
 const iconSvg = (chip: Chip) => lineSvg(chip.color ?? CHIP_STYLE[chip.kind].color, CHIP_STYLE[chip.kind].icon)
 
@@ -1607,6 +1631,7 @@ export const register: Register = on => {
     const waitCount = list.filter(isQueued).length
     const where = await read($, place)
     const limit = await read($, weekly)
+    const at = await $.clock.now()
 
     if (e.props.hasSurvey || (!target && !where && !limit)) {
       return next(e)
@@ -1659,7 +1684,7 @@ export const register: Register = on => {
         <Box flexDirection="row" flexWrap="wrap" columnGap={2} flexGrow={1} flexShrink={1} minWidth={0}>
           {where && placeChips(where, hasSessionCommits(list)).map(chipView)}
         </Box>
-        {limit && <Box flexShrink={0}>{chipView(weeklyChip(limit))}</Box>}
+        {limit && <Box flexShrink={0}>{chipView(weeklyChip(limit, at))}</Box>}
       </Box>
     )
 
@@ -1670,7 +1695,7 @@ export const register: Register = on => {
     const seconds = elapsedOf(target, await read($, now))
     const title = (await read($, sessionTitle)) ?? firstLine(target.text)
     // 指示を終えても裏の作業が残っていれば、完了と出さずに待っている件数を出す
-    const pending = liveBackground(await read($, background), await $.clock.now()).length
+    const pending = liveBackground(await read($, background), at).length
     const isWaitingBackground = target.status === 'done' && pending > 0
     // 作業中も件数が見えるよう添える。完了のときは完了の代わりに出すので重ねない
     const statusWord = isWaitingBackground
