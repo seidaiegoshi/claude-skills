@@ -24,7 +24,8 @@ const weeklyText = async ($: Engine) => {
 // 水曜 09:00(日本時間)リセットの週
 const WED_RESET = '2026-11-11T00:00:00Z'
 const GRAY = '#8A877F'
-const AMBER = '#D08A10'
+const SKY = '#0EA5E9'
+const YELLOW = '#CA8A04'
 const RED = '#DC2626'
 
 describe('帯の週の利用枠', () => {
@@ -94,21 +95,32 @@ describe('帯の週の利用枠', () => {
       expect((await at($, on, '2026-11-10T23:00:00Z', 95)).text).toMatch(/95%\/98%/)
     })
 
-    test('目安までならグレー。使用率が半分を超えていても目安以下ならグレー', async ($, on) => {
-      // 月曜・目安 77%
-      expect((await at($, on, '2026-11-09T03:00:00Z', 60)).color).toBe(GRAY)
+    // 金曜は今日の分が 21〜35%。半分の 28% までは水色
+    const friday: [number, string][] = [
+      [20, GRAY],
+      [21, SKY],
+      [28, SKY],
+      [29, YELLOW],
+      [35, YELLOW],
+      [36, RED],
+    ]
+    for (const [percent, color] of friday) {
+      test(`金曜に ${percent}% なら、今日の分のどこまで使ったかで色を変える`, async ($, on) => {
+        // 金曜 12:00
+        expect((await at($, on, '2026-11-06T03:00:00Z', percent)).color).toBe(color)
+      })
+    }
+
+    test('色は出している数字で決める。35.4% は 35%/35% と出すので黄色', async ($, on) => {
+      expect(await at($, on, '2026-11-06T03:00:00Z', 35.4)).toEqual({ text: expect.stringMatching(/35%\/35%/), color: YELLOW })
     })
 
-    test('目安を 10 ポイントまで超えたらアンバー', async ($, on) => {
-      expect((await at($, on, '2026-11-06T03:00:00Z', 45)).color).toBe(AMBER)
+    test('リセット前の水曜は 91〜98% が今日の分。94% までは水色', async ($, on) => {
+      expect((await at($, on, '2026-11-10T23:00:00Z', 94)).color).toBe(SKY)
     })
 
-    test('色は出している数字で決める。35.4% は 35%/35% と出すのでグレー', async ($, on) => {
-      expect(await at($, on, '2026-11-06T03:00:00Z', 35.4)).toEqual({ text: expect.stringMatching(/35%\/35%/), color: GRAY })
-    })
-
-    test('目安を 10 ポイントより多く超えたら赤', async ($, on) => {
-      expect((await at($, on, '2026-11-06T03:00:00Z', 46)).color).toBe(RED)
+    test('リセット直後の水曜は 0〜7% が今日の分。4% からは黄色', async ($, on) => {
+      expect((await at($, on, '2026-11-11T01:00:00Z', 4, '2026-11-18T00:00:00Z')).color).toBe(YELLOW)
     })
   })
 })

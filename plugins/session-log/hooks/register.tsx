@@ -344,22 +344,28 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const JST_MS = 9 * 60 * 60 * 1000
 const jstDay = (ms: number) => Math.floor((ms + JST_MS) / DAY_MS)
 
-// 曜日ごとの使用率の目安。リセットの日は前後で 7% ずつ、ほかの日は 14% ずつ使う。
-// 例: 水曜リセットなら 水 7・木 21・…・火 91・リセット前の水 98
-const weeklyTarget = (resetsAt: string | null, at: number) => {
+// 今日の分の使用率の幅。リセットの日は前後で 7% ずつ、ほかの日は 14% ずつ使う。
+// 例: 水曜リセットなら 水 0〜7・木 7〜21・…・火 77〜91・リセット前の水 91〜98。目安は幅の終わり
+type DayBudget = { start: number; target: number }
+
+const weeklyBudget = (resetsAt: string | null, at: number): DayBudget | null => {
   const reset = resetsAt ? Date.parse(resetsAt) : Number.NaN
   if (Number.isNaN(reset) || reset <= at) return null
   const daysLeft = jstDay(reset) - jstDay(at)
   if (daysLeft > 7) return null
-  return daysLeft === 0 ? 98 : 7 + 14 * (7 - daysLeft)
+  if (daysLeft === 0) return { start: 91, target: 98 }
+  if (daysLeft === 7) return { start: 0, target: 7 }
+  const target = 7 + 14 * (7 - daysLeft)
+  return { start: target - 14, target }
 }
 
-// 目安までならグレー、目安を 10 ポイントまで超えたらアンバー、それより上は赤。
-// 目安が分からないときは使用率だけで、半分までグレー・8割までアンバー・その上は赤
-const weeklyColor = (percent: number, target: number | null) => {
-  const over = target === null ? null : percent - target
-  if (over === null) return percent >= 80 ? '#DC2626' : percent >= 50 ? '#D08A10' : '#8A877F'
-  return over > 10 ? '#DC2626' : over > 0 ? '#D08A10' : '#8A877F'
+// 今日の分に届いていなければグレー、今日の分の半分までは水色、目安までは黄色、目安を超えたら赤。
+// 目安が分からないときは使用率だけで、半分までグレー・8割まで黄色・その上は赤
+const weeklyColor = (percent: number, budget: DayBudget | null) => {
+  if (!budget) return percent >= 80 ? '#DC2626' : percent >= 50 ? '#CA8A04' : '#8A877F'
+  if (percent > budget.target) return '#DC2626'
+  if (percent < budget.start) return '#8A877F'
+  return percent - budget.start <= (budget.target - budget.start) / 2 ? '#0EA5E9' : '#CA8A04'
 }
 
 const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
@@ -371,11 +377,11 @@ const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
 const weeklyChip = (limit: WeeklyLimit, at: number): Chip => {
   const used = Math.round(limit.percentUsed)
   // 前の版で覚えた値には resetsAt が無い
-  const target = weeklyTarget(limit.resetsAt ?? null, at)
+  const budget = weeklyBudget(limit.resetsAt ?? null, at)
   return {
     kind: 'weekly',
-    text: target === null ? `${used}%` : `${used}%/${target}%`,
-    color: weeklyColor(used, target),
+    text: budget ? `${used}%/${budget.target}%` : `${used}%`,
+    color: weeklyColor(used, budget),
   }
 }
 
