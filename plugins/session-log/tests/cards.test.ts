@@ -2,7 +2,6 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { bandText, paneText, setup, submit, type Engine } from './helpers'
 
-const PROGRESS = 'mcp__session-log__progress'
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
 const answered = (text: string) => ({ value: { isAnswered: true as const, text, usage: USAGE } })
@@ -39,16 +38,14 @@ describe('入力欄の上の帯', () => {
 
 describe('ペインのカード', () => {
   for (const surface of ['terminal', 'desktop'] as const) {
-    test(`${surface}: 作業中のカードは青い枠で段階を出し、進捗バーは出さない`, async ($, on) => {
+    test(`${surface}: 作業中のカードは青い枠で、進捗バーは出さない`, async ($, on) => {
       const clock = setup(on)
 
       await submit($, clock, '一覧を直して')
       await $.turn.start({ text: '一覧を直して', turnId: 't1' })
-      await $.tool.call({ tool: PROGRESS, plan: ['調べる', '直す', '確かめる'], done: 1 } as never)
 
       const shown = await paneText($, surface)
-      expect(shown).toMatch(/調べる/)
-      expect(shown).toMatch(/確かめる/)
+      expect(shown).toMatch(/一覧を直して/)
       expect(shown).not.toMatch(/%|█|░/)
       const { colors, svgCount } = await cardColors($, surface)
       expect(colors).toContain('blue')

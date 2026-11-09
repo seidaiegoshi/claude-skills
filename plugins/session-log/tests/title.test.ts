@@ -122,24 +122,6 @@ describe('入力欄の上の帯のタイトル', () => {
     expect(shown).not.toMatch(/前の作業のタイトル/)
   })
 
-  test('段階を申告すると、いまの段階を渡してタイトルを付け直す', async ($, on) => {
-    const clock = setup(on)
-    const prompts: string[] = []
-    on('model.complete', (_$, e) => {
-      prompts.push(e.prompt)
-      return answered(prompts.length === 1 ? '請求書の番号 — 着手' : '請求書の番号 — テスト中')
-    })
-
-    await submit($, clock, '請求書番号の頭をなくして')
-    await $.turn.start({ text: '請求書番号の頭をなくして', turnId: 't1' })
-    await clock.advance(0)
-    await $.tool.call({ tool: 'mcp__session-log__progress', plan: ['テストを書く', '実装', '検証'], done: 0 } as never)
-    await clock.advance(0)
-
-    expect(prompts.at(-1)).toMatch(/テストを書く/)
-    expect(await bandText($)).toMatch(/請求書の番号 — テスト中/)
-  })
-
   test('遅れて返った古いタイトルで、新しいタイトルを上書きしない', async ($, on) => {
     const clock = setup(on)
     let release: (value: ReturnType<typeof answered>) => void = () => {}
@@ -156,7 +138,7 @@ describe('入力欄の上の帯のタイトル', () => {
     await submit($, clock, '一つ目')
     await $.turn.start({ text: '一つ目', turnId: 't1' })
     await clock.advance(0)
-    await $.tool.call({ tool: 'mcp__session-log__progress', plan: ['a', 'b', 'c'] } as never)
+    await complete($, 't1', 'answer')
     await clock.advance(0)
     release(answered('古いタイトル'))
     await clock.advance(0)

@@ -12,9 +12,6 @@ export type Entry = {
   turnId: string | null
   seconds: number | null
   files: string[]
-  // モデルが progress ツールで申告した段階の一覧と、終えた段階の数
-  steps: string[]
-  done: number
   // この指示のあいだに増えたコミット
   commits: Commit[]
   // この指示のあいだに打った git / gh の操作(コミット・マージ・push・PR など)

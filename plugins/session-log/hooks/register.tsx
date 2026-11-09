@@ -21,16 +21,6 @@ import type {
 const PANE = 'session-log'
 const TITLE = '指示の履歴'
 const MAX_ENTRIES = 200
-const PROGRESS_TOOL = 'mcp__session-log__progress'
-// アプリのタスク一覧の道具。これがあるセッションでは段階の申告をここから作り、progress を別に呼ばせない
-const PLAN_TOOL = 'mcp__ccd_turn__update_plan'
-const BAR_CELLS = 12
-
-// 小さい作業だと申告を省いて進捗バーが準備中のまま終わるので、道具を使う作業は規模によらず申告させる
-const PROGRESS_RULE =
-  `道具を使って進める作業は、規模によらず着手時に ${PROGRESS_TOOL} で plan(段階名の配列、2〜6個)を送る。` +
-  '段階を終えるたびに done(終えた段階の数)を送る。質問に答えるだけで道具を使わないときは送らない。'
-
 const entries = atom({ plugin: 'session-log', key: 'entries' } as const, [])
 const now = atom({ plugin: 'session-log', key: 'now' } as const, 0)
 const place = atom({ plugin: 'session-log', key: 'place' } as const, null)
@@ -85,9 +75,6 @@ const HHMM = new Intl.DateTimeFormat('ja-JP', {
 const MAX_TEXT = 4000
 const PANE_LIMIT = 50
 const PANE_COLUMNS = 30
-const TRACK_H = 20
-const AMBER = '#D97706'
-const FONT = '-apple-system, system-ui, sans-serif'
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
@@ -120,59 +107,19 @@ const toneOf = (entry: Entry) => (isRunning(entry) ? 'blue' : isQueued(entry) ? 
 
 const latestRunning = (list: Entry[]) => list.findLast(isRunning)
 
-// 走っているターンに待ちの指示が取り込まれると作業中が複数になる。
-// 進捗を申告した指示があればそれを主とし、バーがそちらから外れないようにする
-const focusRunning = (list: Entry[]) =>
-  list.findLast(entry => isRunning(entry) && entry.steps.length > 0) ?? latestRunning(list)
-
 const newEntry = (
   fields: Pick<Entry, 'id' | 'text' | 'at' | 'startedAt' | 'status' | 'turnId'>,
 ): Entry => ({
   ...fields,
   seconds: null,
   files: [],
-  steps: [],
-  done: 0,
   commits: [],
   gitOps: [],
   ask: null,
   summary: null,
 })
 
-const bar = (done: number, total: number, cells = BAR_CELLS) => {
-  const filled = Math.round((done / total) * cells)
-  return { filled: '█'.repeat(filled), rest: '░'.repeat(cells - filled) }
-}
-
-// 終えた段階の次を「いまの段階」とみなす
-const currentStep = (entry: Entry) => entry.steps[entry.done] ?? '仕上げ'
-
-const stepLabel = (entry: Entry) =>
-  `${Math.min(entry.done + 1, entry.steps.length)}/${entry.steps.length} ${currentStep(entry)}`
-
 const firstLine = (text: string) => text.split('\n')[0] ?? ''
-
-type Meter = { done: number; total: number; label: string; tone: 'running' | 'done' | 'stopped' }
-
-// 段階の申告が無い作業も1段のバーにして、帯にいつもバーを出す
-const meterOf = (entry: Entry): Meter => {
-  const total = entry.steps.length
-  if (isRunning(entry) || isQueued(entry)) {
-    return total > 0
-      ? { done: entry.done, total, label: stepLabel(entry), tone: 'running' }
-      : { done: 0, total: 1, label: '準備中', tone: 'running' }
-  }
-  // 最後の done を送らずに終えることがあるので、完了した作業は満たす
-  if (entry.status === 'done') {
-    return total > 0
-      ? { done: total, total, label: `${total}/${total} 完了`, tone: 'done' }
-      : { done: 1, total: 1, label: '完了', tone: 'done' }
-  }
-  return { done: entry.done, total: Math.max(total, 1), label: STATUS_WORD[entry.status], tone: 'stopped' }
-}
-
-const METER_FILL: Record<Meter['tone'], string> = { running: AMBER, done: '#16A34A', stopped: '#8A8780' }
-const METER_COLOR: Record<Meter['tone'], string> = { running: 'yellow', done: 'green', stopped: 'gray' }
 
 // 通知を取りこぼすと残り続けるので、長く経った記録は終わったものとみなす
 const BACKGROUND_TTL_MS = 3 * 60 * 60 * 1000
@@ -187,7 +134,7 @@ const settleBackground = (list: Background[], notice: string) => {
 }
 
 // 帯に出すのは作業中の指示、無ければ最後に終わった指示
-const bandTarget = (list: Entry[]) => focusRunning(list) ?? list.findLast(entry => !isQueued(entry))
+const bandTarget = (list: Entry[]) => latestRunning(list) ?? list.findLast(entry => !isQueued(entry))
 
 const elapsedOf = (entry: Entry, current: number) =>
   isRunning(entry) ? Math.max(0, Math.round((current - entry.startedAt) / 1000)) : entry.seconds
@@ -199,49 +146,6 @@ const startRunning = (entry: Entry, turnId: string | null, at: number): Entry =>
   startedAt: isRunning(entry) ? entry.startedAt : at,
   seconds: null,
 })
-
-const escapeXml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-// SVG の文字幅の見積もり。全角は字の大きさぶん、半角はその6割
-const textWidth = (text: string, size: number) =>
-  [...text].reduce((sum, ch) => sum + ((ch.codePointAt(0) ?? 0) > 0x2e80 ? size : size * 0.6), 0)
-
-const fitText = (text: string, size: number, room: number) => {
-  if (textWidth(text, size) <= room) return text
-  let cut = [...text]
-  while (cut.length > 1 && textWidth(`${cut.join('')}…`, size) > room) cut = cut.slice(0, -1)
-  return `${cut.join('')}…`
-}
-
-// plan-progress に倣い、溝の上を塗りが進み、先頭のカプセルにいまの段階を書く
-const trackSvg = (meter: Meter, width: number) => {
-  const { total } = meter
-  const color = METER_FILL[meter.tone]
-  const fx = (meter.done / total) * width
-  const r = TRACK_H / 2
-  const marks = Array.from({ length: total - 1 }, (_, i) => i)
-    .map(i => {
-      const x = ((i + 1) / total) * width
-      const passed = x < fx - 1
-      return `<circle cx="${x.toFixed(1)}" cy="${r}" r="1.6" fill="${passed ? '#FFFFFF' : '#A8A69E'}" opacity="${passed ? 0.85 : 0.6}"/>`
-    })
-    .join('')
-  const label = fitText(meter.label, 11, width - 20)
-  const pillW = Math.min(width, textWidth(label, 11) + 20)
-  const pillX = Math.max(0, Math.min(width - pillW, fx - pillW / 2))
-  const fill = fx > 0 ? `<rect width="${Math.max(fx, TRACK_H).toFixed(1)}" height="${TRACK_H}" rx="${r}" fill="${color}" opacity="0.45"/>` : ''
-
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${TRACK_H}" viewBox="0 0 ${width} ${TRACK_H}">` +
-    `<rect width="${width}" height="${TRACK_H}" rx="${r}" fill="#808080" opacity="0.18"/>` +
-    fill +
-    marks +
-    `<rect x="${pillX.toFixed(1)}" width="${pillW.toFixed(1)}" height="${TRACK_H}" rx="${r}" fill="${color}"/>` +
-    `<text x="${(pillX + pillW / 2).toFixed(1)}" y="${r + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#FFFFFF">${escapeXml(label)}</text>` +
-    '</svg>'
-  )
-}
 
 const updateEntry = (list: Entry[], target: Entry | undefined, change: (entry: Entry) => Entry) =>
   target ? list.map(entry => (entry.id === target.id ? change(entry) : entry)) : list
@@ -264,22 +168,6 @@ const asSteps = (value: unknown) =>
   Array.isArray(value)
     ? value.filter((step): step is string => typeof step === 'string' && step.trim() !== '')
     : null
-
-// update_plan の1回の呼び出しを、段階名の一覧と終えた数に直す。items は丸ごとの置き換え、ほかは終えた数の増分
-const planChange = (e: { items?: unknown; advance?: unknown; done?: unknown }, entry: Entry) => {
-  if (Array.isArray(e.items)) {
-    const items = e.items.filter(
-      (item): item is { content: string; status?: unknown } =>
-        typeof item?.content === 'string' && item.content.trim() !== '',
-    )
-    return {
-      steps: items.map(item => item.content),
-      done: items.filter(item => item.status === 'completed').length,
-    }
-  }
-  const added = (e.advance === true ? 1 : 0) + (Array.isArray(e.done) ? e.done.length : 0)
-  return { steps: entry.steps, done: Math.min(entry.steps.length, entry.done + added) }
-}
 
 const basename = (path: string) => path.replace(/\/+$/, '').split('/').pop() ?? path
 
@@ -619,14 +507,14 @@ async function collectCommits($: EngineInterface) {
   if (found.length === 0) return
 
   await update($, entries, list =>
-    updateEntry(list, focusRunning(list) ?? list.at(-1), entry => ({
+    updateEntry(list, latestRunning(list) ?? list.at(-1), entry => ({
       ...entry,
       commits: [...entry.commits, ...found.filter(c => !entry.commits.some(known => known.sha === c.sha))],
     })),
   )
 }
 
-// どちらも取れなくても履歴と進捗の表示は続ける
+// どちらも取れなくても履歴の表示は続ける
 async function refreshGit($: EngineInterface) {
   await collectCommits($).catch(() => {})
   await refreshCommits($).catch(() => {})
@@ -639,7 +527,7 @@ async function refreshPlace($: EngineInterface) {
   try {
     await readPlace($)
   } catch {
-    // 取れなくても履歴と進捗の表示は続ける
+    // 取れなくても履歴の表示は続ける
   }
 }
 
@@ -895,9 +783,7 @@ const titlePrompt = (list: Entry[], target: Entry, where: Place | null, pending:
       ? `状態: 指示の作業はひと区切りし、バックグラウンドの作業 ${pending} 件の終わりを待っている`
       : !isRunning(target)
       ? `状態: 指示の作業を${STATUS_WORD[target.status]}で終え、次の指示を待っている`
-      : target.steps.length > 0
-        ? `段階: ${target.steps.map((step, i) => `${i < target.done ? '✓' : i === target.done ? '▶' : '○'}${step}`).join(' ')}`
-        : '段階: 着手したところ',
+      : '状態: 作業中',
   ]
     .filter(Boolean)
     .join('\n')
@@ -1072,28 +958,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'session-log',
-      description: 'このセッションの指示の履歴と進捗をペインで開く',
+      description: 'このセッションの指示の履歴をペインで開く',
     })
-    await $.tool.register({
-      name: 'progress',
-      description:
-        '指示の作業の進み具合を、人が見ている進捗バーに出す。' +
-        '着手時に plan で段階名の一覧を送り(送り直すと置き換わり、done は 0 に戻る)、' +
-        '段階を終えるたびに done で終えた段階の数を送る。' +
-        '道具を使って進める作業では規模によらず使い、質問に答えるだけのときは使わない。',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          plan: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '段階名の一覧。各20字以内の日本語で、作業の順に並べる',
-          },
-          done: { type: 'integer', minimum: 0, description: '終えた段階の数' },
-        },
-      },
-    })
-
     const known = await read($, entries)
     if (known.length === 0) {
       // 再開したセッションや途中から読み込んだときは、過去の指示を完了扱いで埋める
@@ -1127,8 +993,6 @@ export const register: Register = on => {
       await update($, entries, list =>
         list.map(entry => ({
           ...entry,
-          steps: entry.steps ?? [],
-          done: entry.done ?? 0,
           startedAt: entry.startedAt ?? entry.at,
           commits: entry.commits ?? [],
           gitOps: entry.gitOps ?? [],
@@ -1199,13 +1063,7 @@ export const register: Register = on => {
     await update($, entries, list => [...list, entry].slice(-MAX_ENTRIES))
     await update($, now, () => at)
 
-    // タスク一覧の道具があれば進捗はそこから拾えるので、申告の決まりは足さない
-    const tools = await $.tool.list().catch(() => [])
-    if (tools.some(tool => tool.name === PLAN_TOOL)) {
-      return next(e)
-    }
-
-    return next({ ...e, context: [...(e.context ?? []), PROGRESS_RULE] })
+    return next(e)
   })
 
   // 待ちの指示が自分のターンで始まったら、本文を照らして作業中に移す
@@ -1241,7 +1099,7 @@ export const register: Register = on => {
       })
     })
     // サブエージェントのターンでは付け直さない。ターンを待たせないよう返事は待たない
-    if (focusRunning(await read($, entries))?.turnId === e.turnId) {
+    if (latestRunning(await read($, entries))?.turnId === e.turnId) {
       void refreshTitle($)
     }
 
@@ -1259,51 +1117,6 @@ export const register: Register = on => {
     })
 
     return next(e)
-  })
-
-  on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => {
-    const plan = asSteps(e.plan)
-    const done = typeof e.done === 'number' ? Math.floor(e.done) : null
-    const list = await read($, entries)
-    // 段階の送り直しは今の指示に、done だけの申告は段階を持つ指示に付ける
-    const target = plan ? latestRunning(list) : focusRunning(list)
-
-    if (!target) {
-      return { result: '作業中の指示がないので、進捗は表示していません。' }
-    }
-
-    const steps = plan ?? target.steps
-    if (steps.length === 0) {
-      return { deny: '先に plan で段階名の一覧を送ってください。' }
-    }
-    if (done !== null && (done < 0 || done > steps.length)) {
-      return { deny: `done は 0〜${steps.length} で送ってください。段階: ${steps.join(' / ')}` }
-    }
-
-    const nextDone = done ?? (plan ? 0 : target.done)
-    await update($, entries, list =>
-      updateEntry(list, target, entry => ({ ...entry, steps, done: nextDone })),
-    )
-    void refreshTitle($)
-
-    return { result: `進捗 ${nextDone}/${steps.length} を表示しました。` }
-  })
-
-  on('tool.call', { tool: PLAN_TOOL }, async ($, e, next) => {
-    const answer = await next(e)
-    const call = e as { agentId?: string; items?: unknown; advance?: unknown; done?: unknown }
-    if (call.agentId || answer.isError) return answer
-
-    const list = await read($, entries)
-    const target = Array.isArray(call.items) ? latestRunning(list) : focusRunning(list)
-    if (!target) return answer
-
-    const change = planChange(call, target)
-    if (change.steps.length > 0) {
-      await update($, entries, list => updateEntry(list, target, entry => ({ ...entry, ...change })))
-      void refreshTitle($)
-    }
-    return answer
   })
 
   on('tool.call', async ($, e, next) => {
@@ -1336,7 +1149,7 @@ export const register: Register = on => {
     const found = answer.result && !answer.isError ? gitOpsOf(e.command, answer.result.stdout) : []
     if (found.length > 0) {
       await update($, entries, list =>
-        updateEntry(list, focusRunning(list) ?? list.at(-1), entry => ({
+        updateEntry(list, latestRunning(list) ?? list.at(-1), entry => ({
           ...entry,
           gitOps: [...entry.gitOps, ...found],
         })),
@@ -1632,13 +1445,6 @@ export const register: Register = on => {
               ))}
             </Box>
           )}
-          {isRunning(entry) && entry.steps.length > 0 && (
-            <Box flexDirection="column" marginTop={1}>
-              {entry.steps.map((step, i) =>
-                stepRow(`${entry.id}-step-${i}`, i < entry.done ? 'past' : i === entry.done ? 'now' : 'later', step),
-              )}
-            </Box>
-          )}
         </Box>
       )
     }
@@ -1750,15 +1556,10 @@ export const register: Register = on => {
       : pending > 0
         ? `${STATUS_WORD[target.status]} ・ バックグラウンド ${pending}件`
         : STATUS_WORD[target.status]
-    const meter: Meter = isWaitingBackground
-      ? { ...meterOf(target), label: statusWord, tone: 'running' }
-      : meterOf(target)
-
     // 最初の指示が終わるまでは概要が無いので出さない
     const overview = await read($, sessionOverview)
     const overviewRow = overview && <Text wrap="wrap">{overview}</Text>
 
-    // 進行中の作業の行はタイトルと経過時間だけにして、タイトルが進捗バーに押し出されないようにする。
     // Button は幅を持たないので、包む Box で残りの幅に縛らないと長いタイトルが折り返さずはみ出す。タイトルは履歴を開く
     const titleRow = (
       <Box flexDirection="row" gap={1}>
@@ -1779,32 +1580,11 @@ export const register: Register = on => {
       </Box>
     )
 
-    // デスクトップは1桁がおよそ8px。幅を全部バーに充てる
-    const total = Math.max(320, (e.props.bodyColumns || 100) * 8)
-    const trackWidth = Math.max(160, Math.min(1600, total - 16))
-    const cells = bar(meter.done, meter.total, Math.max(10, Math.min(40, (e.props.bodyColumns || 100) - 40)))
-
     return (
       <Box flexDirection="column">
         {placeRow}
         {overviewRow}
         {titleRow}
-        <Box flexDirection="row" alignItems="center" gap={1}>
-          {Svg ? (
-            <Svg
-              source={trackSvg(meter, trackWidth)}
-              alt={`進捗 ${meter.label}`}
-              width={trackWidth}
-              height={TRACK_H}
-            />
-          ) : (
-            <Text wrap="truncate-end">
-              <Text color={METER_COLOR[meter.tone]}>{cells.filled}</Text>
-              <Text dimColor>{cells.rest}</Text>
-              <Text color={METER_COLOR[meter.tone]}> {meter.label}</Text>
-            </Text>
-          )}
-        </Box>
       </Box>
     )
   })

@@ -2,10 +2,8 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { bandText, complete, setup, submit } from './helpers'
 
-const PROGRESS = 'mcp__session-log__progress'
-
-describe('入力欄の上の帯の進捗バー', () => {
-  test('作業中で段階の申告がまだ無いときは、準備中の空のバーを出し割合は出さない', async ($, on) => {
+describe('入力欄の上の帯の状態', () => {
+  test('作業中は状態と経過時間だけを出し、進捗バーは出さない', async ($, on) => {
     const clock = setup(on)
 
     await submit($, clock, '文言を直して')
@@ -13,8 +11,7 @@ describe('入力欄の上の帯の進捗バー', () => {
 
     const shown = await bandText($)
     expect(shown).toMatch(/作業中/)
-    expect(shown).toMatch(/準備中/)
-    expect(shown).not.toMatch(/%/)
+    expect(shown).not.toMatch(/準備中|█|░|%/)
   })
 
   test('待機中も直前の作業のタイトルと、終わった進み具合を出し続ける', async ($, on) => {
@@ -29,34 +26,21 @@ describe('入力欄の上の帯の進捗バー', () => {
     expect(shown).toMatch(/完了/)
   })
 
-  test('段階を申告した作業は、最後の done を送らずに終わっても完了なら100%にする', async ($, on) => {
+  test('中断した作業は中断と出す', async ($, on) => {
     const clock = setup(on)
 
     await submit($, clock, '一覧を直して')
     await $.turn.start({ text: '一覧を直して', turnId: 't1' })
-    await $.tool.call({ tool: PROGRESS, plan: ['調べる', '直す', '確かめる'], done: 2 } as never)
-    await complete($, 't1', 'answer')
-
-    const shown = await bandText($)
-    expect(shown).toMatch(/3\/3 完了/)
-  })
-
-  test('中断した作業は、止まったところの進み具合のまま中断と出す', async ($, on) => {
-    const clock = setup(on)
-
-    await submit($, clock, '一覧を直して')
-    await $.turn.start({ text: '一覧を直して', turnId: 't1' })
-    await $.tool.call({ tool: PROGRESS, plan: ['調べる', '直す', '確かめる', '仕上げ'], done: 1 } as never)
     await complete($, 't1', 'aborted')
 
     const shown = await bandText($)
     expect(shown).toMatch(/中断/)
-    expect(shown).toMatch(/░/)
+    expect(shown).not.toMatch(/█|░/)
   })
 })
 
-describe('進捗の申告の決まり', () => {
-  test('道具を使う作業は規模によらず着手時に段階を申告させ、答えるだけのときは申告させない', async ($, on) => {
+describe('進捗の申告', () => {
+  test('進捗バーをやめたので、指示に申告の決まりを差し込まない', async ($, on) => {
     const contexts: string[][] = []
     mock.clock(on, { now: 1_000_000 })
     on('prompt.submit', (_$, e) => {
@@ -66,52 +50,7 @@ describe('進捗の申告の決まり', () => {
 
     await $.prompt.submit({ text: 'コミットして', origin: { kind: 'composer' }, wait: false } as never)
 
-    const rule = contexts.at(-1)?.join('\n') ?? ''
-    expect(rule).toMatch(/規模によらず/)
-    expect(rule).toMatch(/答えるだけ/)
-    expect(rule).not.toMatch(/1〜2手で終わる作業では呼ばない/)
-  })
-})
-
-describe('アプリのタスク一覧から進捗を作る', () => {
-  const PLAN = 'mcp__ccd_turn__update_plan'
-
-  test('update_plan の items を段階にし、advance と done で進める', async ($, on) => {
-    const clock = setup(on)
-    on('tool.call', { tool: PLAN } as never, () => ({ result: 'ok' }) as never)
-
-    await submit($, clock, '一覧を直して')
-    await $.turn.start({ text: '一覧を直して', turnId: 't1' })
-    await $.tool.call({
-      tool: PLAN,
-      items: [
-        { content: '調べる', status: 'in_progress' },
-        { content: '直す', status: 'pending' },
-        { content: '確かめる', status: 'pending' },
-        { content: '仕上げ', status: 'pending' },
-      ],
-    } as never)
-    expect(await bandText($)).toMatch(/1\/4 調べる/)
-
-    await $.tool.call({ tool: PLAN, advance: true } as never)
-    expect(await bandText($)).toMatch(/2\/4 直す/)
-
-    await $.tool.call({ tool: PLAN, done: [2, 3], start: 4 } as never)
-    expect(await bandText($)).toMatch(/4\/4 仕上げ/)
-  })
-
-  test('タスク一覧の道具があるセッションでは、progress の申告を求めない', async ($, on) => {
-    const contexts: string[][] = []
-    mock.clock(on, { now: 1_000_000 })
-    on('tool.list' as never, (() => ({ value: [{ name: PLAN, description: '' }] })) as never)
-    on('prompt.submit', (_$, e) => {
-      contexts.push(e.context ?? [])
-      return { text: e.text }
-    })
-
-    await $.prompt.submit({ text: 'コミットして', origin: { kind: 'composer' }, wait: false } as never)
-
-    expect(contexts.at(-1)?.join('\n') ?? '').not.toMatch(/規模によらず/)
+    expect(contexts.at(-1) ?? []).toEqual([])
   })
 })
 
