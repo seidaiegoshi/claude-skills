@@ -22,6 +22,8 @@ const PANE = 'session-log'
 const TITLE = '指示の履歴'
 const MAX_ENTRIES = 200
 const PROGRESS_TOOL = 'mcp__session-log__progress'
+// アプリのタスク一覧の道具。これがあるセッションでは段階の申告をここから作り、progress を別に呼ばせない
+const PLAN_TOOL = 'mcp__ccd_turn__update_plan'
 const BAR_CELLS = 12
 
 // 小さい作業だと申告を省いて進捗バーが準備中のまま終わるので、道具を使う作業は規模によらず申告させる
@@ -262,6 +264,22 @@ const asSteps = (value: unknown) =>
   Array.isArray(value)
     ? value.filter((step): step is string => typeof step === 'string' && step.trim() !== '')
     : null
+
+// update_plan の1回の呼び出しを、段階名の一覧と終えた数に直す。items は丸ごとの置き換え、ほかは終えた数の増分
+const planChange = (e: { items?: unknown; advance?: unknown; done?: unknown }, entry: Entry) => {
+  if (Array.isArray(e.items)) {
+    const items = e.items.filter(
+      (item): item is { content: string; status?: unknown } =>
+        typeof item?.content === 'string' && item.content.trim() !== '',
+    )
+    return {
+      steps: items.map(item => item.content),
+      done: items.filter(item => item.status === 'completed').length,
+    }
+  }
+  const added = (e.advance === true ? 1 : 0) + (Array.isArray(e.done) ? e.done.length : 0)
+  return { steps: entry.steps, done: Math.min(entry.steps.length, entry.done + added) }
+}
 
 const basename = (path: string) => path.replace(/\/+$/, '').split('/').pop() ?? path
 
@@ -1181,6 +1199,12 @@ export const register: Register = on => {
     await update($, entries, list => [...list, entry].slice(-MAX_ENTRIES))
     await update($, now, () => at)
 
+    // タスク一覧の道具があれば進捗はそこから拾えるので、申告の決まりは足さない
+    const tools = await $.tool.list().catch(() => [])
+    if (tools.some(tool => tool.name === PLAN_TOOL)) {
+      return next(e)
+    }
+
     return next({ ...e, context: [...(e.context ?? []), PROGRESS_RULE] })
   })
 
@@ -1263,6 +1287,23 @@ export const register: Register = on => {
     void refreshTitle($)
 
     return { result: `進捗 ${nextDone}/${steps.length} を表示しました。` }
+  })
+
+  on('tool.call', { tool: PLAN_TOOL }, async ($, e, next) => {
+    const answer = await next(e)
+    const call = e as { agentId?: string; items?: unknown; advance?: unknown; done?: unknown }
+    if (call.agentId || answer.isError) return answer
+
+    const list = await read($, entries)
+    const target = Array.isArray(call.items) ? latestRunning(list) : focusRunning(list)
+    if (!target) return answer
+
+    const change = planChange(call, target)
+    if (change.steps.length > 0) {
+      await update($, entries, list => updateEntry(list, target, entry => ({ ...entry, ...change })))
+      void refreshTitle($)
+    }
+    return answer
   })
 
   on('tool.call', async ($, e, next) => {

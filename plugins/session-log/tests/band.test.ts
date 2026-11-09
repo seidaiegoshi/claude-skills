@@ -73,6 +73,48 @@ describe('進捗の申告の決まり', () => {
   })
 })
 
+describe('アプリのタスク一覧から進捗を作る', () => {
+  const PLAN = 'mcp__ccd_turn__update_plan'
+
+  test('update_plan の items を段階にし、advance と done で進める', async ($, on) => {
+    const clock = setup(on)
+    on('tool.call', { tool: PLAN } as never, () => ({ result: 'ok' }) as never)
+
+    await submit($, clock, '一覧を直して')
+    await $.turn.start({ text: '一覧を直して', turnId: 't1' })
+    await $.tool.call({
+      tool: PLAN,
+      items: [
+        { content: '調べる', status: 'in_progress' },
+        { content: '直す', status: 'pending' },
+        { content: '確かめる', status: 'pending' },
+        { content: '仕上げ', status: 'pending' },
+      ],
+    } as never)
+    expect(await bandText($)).toMatch(/1\/4 調べる/)
+
+    await $.tool.call({ tool: PLAN, advance: true } as never)
+    expect(await bandText($)).toMatch(/2\/4 直す/)
+
+    await $.tool.call({ tool: PLAN, done: [2, 3], start: 4 } as never)
+    expect(await bandText($)).toMatch(/4\/4 仕上げ/)
+  })
+
+  test('タスク一覧の道具があるセッションでは、progress の申告を求めない', async ($, on) => {
+    const contexts: string[][] = []
+    mock.clock(on, { now: 1_000_000 })
+    on('tool.list' as never, (() => ({ value: [{ name: PLAN, description: '' }] })) as never)
+    on('prompt.submit', (_$, e) => {
+      contexts.push(e.context ?? [])
+      return { text: e.text }
+    })
+
+    await $.prompt.submit({ text: 'コミットして', origin: { kind: 'composer' }, wait: false } as never)
+
+    expect(contexts.at(-1)?.join('\n') ?? '').not.toMatch(/規模によらず/)
+  })
+})
+
 describe('帯を押してペインを開け閉めする', () => {
   const mountBand = ($: Parameters<typeof bandText>[0], surface: 'terminal' | 'desktop') =>
     $.ui.mount({
