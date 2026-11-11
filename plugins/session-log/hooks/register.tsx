@@ -279,9 +279,10 @@ const weeklyOf = (limits: readonly SessionRateLimit[]): WeeklyLimit | null => {
   return found ? { percentUsed: found.percentUsed, resetsAt: found.resetsAt ?? null } : null
 }
 
-// 何の数字かはアイコンで分かるので、使用率/今日の目安だけ出す。例: 23%/35%
+// 何の数字かはアイコンで分かるので、使用率/今日の目安だけ出す。例: 23.4%/35%
 const weeklyChip = (limit: WeeklyLimit, at: number): Chip => {
-  const used = Math.round(limit.percentUsed)
+  // 小数1桁まで届くのでそのまま出す。整数なら .0 は付かない
+  const used = Math.round(limit.percentUsed * 10) / 10
   // 前の版で覚えた値には resetsAt が無い
   const budget = weeklyBudget(limit.resetsAt ?? null, at)
   return {
@@ -1022,10 +1023,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // 利用枠が1ポイント動くたびに届く。週の枠が消えたら(サブスクリプションでなくなったなど)出さない
+  // changed の rateLimits は1ポイント動いたときだけなので、小数を追うため計測のたびに読み直す。
+  // 週の枠が消えたら(サブスクリプションでなくなったなど)出さない。まだ読めていないだけのときは前の値を残す
   on('session.measure', async ($, e, next) => {
-    if (e.changed.includes('rateLimits')) {
-      const found = weeklyOf(e.rateLimits)
+    const found = weeklyOf(e.rateLimits)
+    const before = await read($, weekly)
+    const isGone = !found && e.changed.includes('rateLimits')
+    if ((found || isGone) && (found?.percentUsed !== before?.percentUsed || found?.resetsAt !== before?.resetsAt)) {
       await update($, weekly, () => found)
     }
     return next(e)

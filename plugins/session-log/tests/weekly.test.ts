@@ -6,7 +6,7 @@ import type { Engine } from './helpers'
 
 const context = { maxTokens: 200_000, usedTokens: null } as never
 
-const measure = (rateLimits: SessionRateLimit[]) => ({ context, rateLimits, changed: ['rateLimits' as const] })
+const measure = (rateLimits: SessionRateLimit[], changed: ('context' | 'rateLimits')[] = ['rateLimits']) => ({ context, rateLimits, changed })
 
 // 週の札の文字と色。帯の Text から % を含むものを拾う
 const weeklyText = async ($: Engine) => {
@@ -42,7 +42,7 @@ describe('帯の週の利用枠', () => {
     )
 
     const shown = await bandText($)
-    expect(shown).toMatch(/📊 23%/)
+    expect(shown).toMatch(/📊 23\.4%/)
     expect(shown).not.toMatch(/リセット|11\/9/)
     // 5時間の枠は出さない
     expect(shown).not.toMatch(/61%/)
@@ -55,6 +55,26 @@ describe('帯の週の利用枠', () => {
     await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 85 }]))
 
     expect(await bandText($)).toMatch(/📊 85%/)
+  })
+
+  test('使用率が1ポイント動かない計測でも、小数の変化を拾う', async ($, on) => {
+    setup(on)
+    on('session.measure', (_$, e) => ({ changed: e.changed }))
+
+    await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 90 }]))
+    await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 90.6 }], ['context']))
+
+    expect(await bandText($)).toMatch(/📊 90\.6%/)
+  })
+
+  test('週の枠がまだ読めていない計測では、前の値を残す', async ($, on) => {
+    setup(on)
+    on('session.measure', (_$, e) => ({ changed: e.changed }))
+
+    await $.session.measure(measure([{ kind: 'seven_day', percentUsed: 40 }]))
+    await $.session.measure(measure([], ['context']))
+
+    expect(await bandText($)).toMatch(/📊 40%/)
   })
 
   test('週の枠が消えたら出さない', async ($, on) => {
@@ -111,8 +131,8 @@ describe('帯の週の利用枠', () => {
       })
     }
 
-    test('色は出している数字で決める。35.4% は 35%/35% と出すので黄色', async ($, on) => {
-      expect(await at($, on, '2026-11-06T03:00:00Z', 35.4)).toEqual({ text: expect.stringMatching(/35%\/35%/), color: YELLOW })
+    test('色は出している数字で決める。35.4% は 35.4%/35% と出し、目安を超えるので赤', async ($, on) => {
+      expect(await at($, on, '2026-11-06T03:00:00Z', 35.4)).toEqual({ text: expect.stringMatching(/35\.4%\/35%/), color: RED })
     })
 
     test('リセット前の水曜は 91〜98% が今日の分。94% までは水色', async ($, on) => {
