@@ -9,6 +9,7 @@ const answered = (text: string) => ({ value: { isAnswered: true as const, text, 
 const finish = ($: Engine, turnId: string, answer: string) =>
   $.turn.complete({ reason: 'answer', answer, durationMs: 0, isAborted: false, turnId })
 
+// 枠の色(今は枠を描かない)と、文字の色、SVG の数
 const cardColors = async ($: Engine, surface: 'terminal' | 'desktop') => {
   const ui = await $.ui.mount({
     plugin: 'session-log',
@@ -18,9 +19,14 @@ const cardColors = async ($: Engine, surface: 'terminal' | 'desktop') => {
     props: { title: '指示の履歴', isFocused: false },
   } as never)
   const boxes = await ui.findAll({ type: 'Box' })
+  const texts = await ui.findAll({ type: 'Text' })
   const svgs = await ui.findAll({ type: 'Svg' })
   await ui.unmount()
-  return { colors: boxes.map(box => box.props.borderColor).filter(Boolean), svgCount: svgs.length }
+  return {
+    borders: boxes.map(box => box.props.borderColor).filter(Boolean),
+    blueTexts: texts.filter(text => text.props.color === 'blue').map(text => text.text),
+    svgCount: svgs.length,
+  }
 }
 
 describe('入力欄の上の帯', () => {
@@ -37,8 +43,24 @@ describe('入力欄の上の帯', () => {
 })
 
 describe('ペインのカード', () => {
+  test('今日の指示は時刻だけ、日付をまたいだ指示は時刻の上に日付を添える', async ($, on) => {
+    const clock = setup(on)
+
+    await submit($, clock, '昨日の指示')
+    await $.turn.start({ text: '昨日の指示', turnId: 't1' })
+    await finish($, 't1', '')
+    expect(await paneText($)).toMatch(/^09:16\n昨日の指示$/m)
+    expect(await paneText($)).not.toMatch(/^1\/1$/m)
+
+    await clock.advance(24 * 60 * 60 * 1000)
+    await submit($, clock, '今日の指示')
+    const shown = await paneText($)
+    expect(shown).toMatch(/^1\/1\n09:16\n昨日の指示$/m)
+    expect(shown).toMatch(/^09:16\n今日の指示$/m)
+  })
+
   for (const surface of ['terminal', 'desktop'] as const) {
-    test(`${surface}: 作業中のカードは青い枠で、進捗バーは出さない`, async ($, on) => {
+    test(`${surface}: 作業中の指示は枠で囲まず、時刻と状態を青い文字で出す。進捗バーは出さない`, async ($, on) => {
       const clock = setup(on)
 
       await submit($, clock, '一覧を直して')
@@ -47,8 +69,10 @@ describe('ペインのカード', () => {
       const shown = await paneText($, surface)
       expect(shown).toMatch(/一覧を直して/)
       expect(shown).not.toMatch(/%|█|░/)
-      const { colors, svgCount } = await cardColors($, surface)
-      expect(colors).toContain('blue')
+      const { borders, blueTexts, svgCount } = await cardColors($, surface)
+      expect(borders).toEqual([])
+      expect(blueTexts.some(text => /^\d\d:\d\d$/.test(text))).toBe(true)
+      expect(blueTexts.join('\n')).toMatch(/作業中 #1/)
       expect(svgCount).toBe(0)
     })
   }
@@ -69,8 +93,10 @@ describe('ペインのカード', () => {
 
     expect(prompts.at(-1)).toMatch(/見出しを3か所直しました/)
     const shown = await paneText($)
-    expect(shown).toMatch(/指示 一覧の見出しの文言修正/)
-    expect(shown).toMatch(/作業 見出しを3か所直し、テストを通した/)
+    // 「指示」「作業」の見出しは付けず、頼んだことと行われたことを別の行に出す
+    expect(shown).toMatch(/^一覧の見出しの文言修正$/m)
+    expect(shown).toMatch(/^見出しを3か所直し、テストを通した$/m)
+    expect(shown).not.toMatch(/^(指示|作業) (?!\d)/m)
     expect(shown).not.toMatch(/対象は下の3か所/)
   })
 
@@ -86,9 +112,9 @@ describe('ペインのカード', () => {
     await clock.advance(0)
 
     const shown = await paneText($)
-    expect(shown).toMatch(/指示 一覧を速くして/)
+    expect(shown).toMatch(/^一覧を速くして$/m)
     expect(shown).not.toMatch(/詳しくは下の通り/)
-    expect(shown).not.toMatch(/^作業 /m)
+    expect(shown).not.toMatch(/速くしました/)
   })
 
   test('途中から読み込んだ過去の指示も、直近のものは返答から要約を付ける', async ($, on) => {
@@ -119,6 +145,6 @@ describe('ペインのカード', () => {
     await clock.advance(0)
 
     expect(prompts.some(prompt => prompt.includes('番号の頭を消しました。') && !prompt.includes('調べます。'))).toBe(true)
-    expect(await paneText($)).toMatch(/作業 頭を消した/)
+    expect(await paneText($)).toMatch(/^頭を消した$/m)
   })
 })

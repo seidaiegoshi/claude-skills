@@ -113,6 +113,8 @@ export type Graph = {
   loadedAt: number
   // 最後の読み直しで git を読めなかった。commits は前に読めた分
   isFailed?: boolean
+  // 読んだ分より古いコミットがまだある。前の版で覚えた分には無い
+  hasMore?: boolean
 }
 
 export type PaneTab = 'history' | 'git'

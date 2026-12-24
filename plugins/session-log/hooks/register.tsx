@@ -56,6 +56,14 @@ const ICON: Record<EntryStatus, string> = {
   aborted: '■',
   error: '✗',
 }
+// 完了は色を付けず薄くする。色は目を向けてほしい状態にだけ使う
+const STATUS_COLOR: Record<EntryStatus, string | undefined> = {
+  queued: 'yellow',
+  running: 'blue',
+  done: undefined,
+  aborted: '#E0682C',
+  error: 'red',
+}
 const STATUS_WORD: Record<EntryStatus, string> = {
   queued: '待ち',
   running: '作業中',
@@ -96,6 +104,10 @@ const matchKey = (text: string) => oneLine(text).slice(0, 80)
 
 const clock = (ms: number) => (ms === 0 ? '--:--' : HHMM.format(ms))
 
+const MMDD = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric' })
+// 例: 「12/24」。時刻だけでは、日付をまたいだ指示がいつのものか分からない
+const dayOf = (ms: number) => (ms === 0 ? '' : MMDD.format(ms))
+
 const duration = (seconds: number) =>
   seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`
 
@@ -103,7 +115,6 @@ const isRunning = (entry: Entry) => entry.status === 'running'
 const isQueued = (entry: Entry) => entry.status === 'queued'
 
 // 色は作業中と待ちだけに付け、終わった指示は状態を問わずグレーにする
-const toneOf = (entry: Entry) => (isRunning(entry) ? 'blue' : isQueued(entry) ? 'yellow' : 'gray')
 
 const latestRunning = (list: Entry[]) => list.findLast(isRunning)
 
@@ -598,10 +609,16 @@ async function readPlace($: EngineInterface) {
   await update($, place, () => where)
 }
 
-const GRAPH_LIMIT = 150
+// 一度に描く行が多いとデスクトップのペインがスクロールできなくなるので、少しずつ読む
+const GRAPH_PAGE = 40
 const GRAPH_COLUMNS = 90
 const LANE_W = 12
-const ROW_H = 24
+// 並行するブランチが増えても件名の幅を食わないよう、レーン全体の幅はここまでにして間隔を詰める
+const LANES_MAX_W = 96
+const TERMINAL_LANES_MAX = 12
+// 1コミットは件名の段と、ブランチ名・作者・時刻の段の2段。点は件名の段の高さに置く
+const ROW_H = 44
+const NODE_Y = 11
 const LANE_COLORS = ['#0EA5E9', '#D946EF', '#F59E0B', '#22C55E', '#EF4444', '#8B5CF6', '#14B8A6', '#F97316']
 const laneColor = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length] ?? '#8A8780'
 
@@ -619,28 +636,50 @@ const parseCommit = (line: string): GraphCommit | null => {
   }
 }
 
-async function loadGraph($: EngineInterface): Promise<Graph | null> {
+// 続きがあるかを知るために1件多く読む
+async function loadGraph($: EngineInterface, count: number): Promise<Graph | null> {
   const repo = await $.session.repo()
-  const log = await gitLine($, ['log', '--all', '--topo-order', `-n${GRAPH_LIMIT}`, '--format=%H%x09%P%x09%D%x09%an%x09%ct%x09%s'])
+  const log = await gitLine($, ['log', '--all', '--topo-order', `-n${count + 1}`, '--format=%H%x09%P%x09%D%x09%an%x09%ct%x09%s'])
   if (log === null) return null
+  const commits = lines(log)
+    .map(parseCommit)
+    .filter((commit): commit is GraphCommit => commit !== null)
   const worktreeBranches = lines(await gitLine($, ['worktree', 'list', '--porcelain'], repo?.root))
     .filter(line => line.startsWith('branch refs/heads/'))
     .map(line => line.slice('branch refs/heads/'.length))
   return {
-    commits: lines(log)
-      .map(parseCommit)
-      .filter((commit): commit is GraphCommit => commit !== null),
+    commits: commits.slice(0, count),
     worktreeBranches,
     loadedAt: await $.clock.now(),
+    hasMore: commits.length > count,
   }
 }
 
-// 読めなかったときに何も書かないと、初回は「読み込んでいます」のまま止まって見える
-async function refreshGraph($: EngineInterface) {
-  const loaded = await loadGraph($).catch(() => null)
+// 読めなかったときに何も書かないと、初回は「読み込んでいます」のまま止まって見える。
+// 読み直しても、すでに読み進めた分は保つ
+async function refreshGraph($: EngineInterface, count?: number) {
+  const wanted = count ?? Math.max(GRAPH_PAGE, (await read($, graph))?.commits.length ?? 0)
+  const loaded = await loadGraph($, wanted).catch(() => null)
   await update($, graph, prev =>
-    loaded ?? { commits: prev?.commits ?? [], worktreeBranches: prev?.worktreeBranches ?? [], loadedAt: prev?.loadedAt ?? 0, isFailed: true },
+    loaded ?? {
+      commits: prev?.commits ?? [],
+      worktreeBranches: prev?.worktreeBranches ?? [],
+      loadedAt: prev?.loadedAt ?? 0,
+      hasMore: prev?.hasMore,
+      isFailed: true,
+    },
   )
+}
+
+// スクロールとボタンの両方から呼ばれるので、読んでいる最中の重ねての呼び出しは捨てる
+let isLoadingMore = false
+async function loadMoreGraph($: EngineInterface) {
+  const loaded = await read($, graph)
+  if (isLoadingMore || !loaded?.hasMore) return
+  isLoadingMore = true
+  await refreshGraph($, loaded.commits.length + GRAPH_PAGE).finally(() => {
+    isLoadingMore = false
+  })
 }
 
 // before / after はその行に入る前と出たあとの、レーンごとに待っている sha。forks はこのコミットから親へ伸びるレーン
@@ -682,25 +721,32 @@ const layoutGraph = (commits: GraphCommit[]): GraphRow[] => {
   })
 }
 
-const laneX = (lane: number) => lane * LANE_W + LANE_W / 2
+const laneCountOf = (rows: GraphRow[]) =>
+  Math.max(1, ...rows.map(row => Math.max(row.before.length, row.after.length, row.lane + 1)))
+
+// レーンが少ないうちは LANE_W ずつ、全体が LANES_MAX_W を超える本数になったら間隔を詰める
+const laneStepOf = (laneCount: number) => Math.min(LANE_W, LANES_MAX_W / laneCount)
+const lanesWidthOf = (laneCount: number) => Math.ceil(laneCount * laneStepOf(laneCount))
+
+const px = (value: number) => String(Math.round(value * 10) / 10)
 
 const curve = (x1: number, y1: number, x2: number, y2: number, color: string) => {
   const my = (y1 + y2) / 2
-  return `<path d="M${x1} ${y1}C${x1} ${my} ${x2} ${my} ${x2} ${y2}" stroke="${color}" stroke-width="2" fill="none"/>`
+  return `<path d="M${px(x1)} ${px(y1)}C${px(x1)} ${px(my)} ${px(x2)} ${px(my)} ${px(x2)} ${px(y2)}" stroke="${color}" stroke-width="2" fill="none"/>`
 }
 
-// 行の上半分は前の行から来た線、下半分は次の行へ続く線。行の SVG を縦に積むと1本につながる
-const rowLines = (row: GraphRow) => {
-  const mid = ROW_H / 2
+// 点より上は前の行から来た線、下は次の行へ続く線。行の SVG を縦に積むと1本につながる
+const rowLines = (row: GraphRow, step: number) => {
+  const laneX = (lane: number) => lane * step + step / 2
   const x = laneX(row.lane)
   const top = row.before.map((waiting, i) =>
-    waiting === null ? '' : curve(laneX(i), 0, waiting === row.commit.sha ? x : laneX(i), mid, laneColor(i)),
+    waiting === null ? '' : curve(laneX(i), 0, waiting === row.commit.sha ? x : laneX(i), NODE_Y, laneColor(i)),
   )
   const bottom = row.after.map((waiting, i) => {
     if (waiting === null) return ''
     const above = row.before[i] ?? null
-    const pass = above !== null && above !== row.commit.sha ? curve(laneX(i), mid, laneX(i), ROW_H, laneColor(i)) : ''
-    const fork = row.forks.includes(i) ? curve(x, mid, laneX(i), ROW_H, laneColor(i)) : ''
+    const pass = above !== null && above !== row.commit.sha ? curve(laneX(i), NODE_Y, laneX(i), ROW_H, laneColor(i)) : ''
+    const fork = row.forks.includes(i) ? curve(x, NODE_Y, laneX(i), ROW_H, laneColor(i)) : ''
     return pass + fork
   })
   return [...top, ...bottom].join('')
@@ -733,17 +779,19 @@ const refBadges = (refs: string[], worktreeBranches: string[]): RefBadge[] =>
 
 // 件名やブランチ名は押せるよう Text で描くので、SVG はレーンの線と点だけにする
 const graphLanesSvg = (row: GraphRow, laneCount: number) => {
-  const mid = ROW_H / 2
-  const x = laneX(row.lane)
+  const step = laneStepOf(laneCount)
+  const x = px(row.lane * step + step / 2)
   const color = laneColor(row.lane)
-  const width = laneCount * LANE_W
+  const width = lanesWidthOf(laneCount)
+  // 間隔を詰めたときは、隣のレーンに被らないよう点も小さくする
+  const radius = Math.max(2.5, Math.min(4, step / 2.4))
   const isHead = row.commit.refs.some(ref => ref === 'HEAD' || ref.startsWith('HEAD -> '))
   const node = isHead
-    ? `<circle cx="${x}" cy="${mid}" r="5" fill="none" stroke="${color}" stroke-width="2.5"/><circle cx="${x}" cy="${mid}" r="2" fill="${color}"/>`
-    : `<circle cx="${x}" cy="${mid}" r="4" fill="${color}"/>`
+    ? `<circle cx="${x}" cy="${NODE_Y}" r="${px(radius + 1)}" fill="none" stroke="${color}" stroke-width="2.5"/><circle cx="${x}" cy="${NODE_Y}" r="${px(radius / 2)}" fill="${color}"/>`
+    : `<circle cx="${x}" cy="${NODE_Y}" r="${px(radius)}" fill="${color}"/>`
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${ROW_H}" viewBox="0 0 ${width} ${ROW_H}">` +
-    rowLines(row) +
+    rowLines(row, step) +
     node +
     '</svg>'
   )
@@ -761,11 +809,21 @@ async function copyText($: EngineInterface, text: string, surface: UiPressArgume
   await $.ui.toast(isCopied ? `コピーしました: ${text}` : `コピーできませんでした: ${text}`)
 }
 
+// レーンが多いと件名を押し出すので、ターミナルでは決まった桁数で切る
+const capLanes = (lanes: string) =>
+  lanes.length > TERMINAL_LANES_MAX ? `${lanes.slice(0, TERMINAL_LANES_MAX - 1)}…` : lanes
+
 // ターミナルは SVG を描かないので、レーンを ● と │ の文字で並べる
 const graphRowLanes = (row: GraphRow, laneCount: number) =>
-  Array.from({ length: laneCount }, (_, i) =>
-    i === row.lane ? '●' : (row.before[i] ?? null) !== null || (row.after[i] ?? null) !== null ? '│' : ' ',
-  ).join('')
+  capLanes(
+    Array.from({ length: laneCount }, (_, i) =>
+      i === row.lane ? '●' : (row.before[i] ?? null) !== null || (row.after[i] ?? null) !== null ? '│' : ' ',
+    ).join(''),
+  )
+
+// 2段目(ブランチ名・作者・時刻の段)の横に出す、次の行へ続くレーン
+const graphRowTail = (row: GraphRow, laneCount: number) =>
+  capLanes(Array.from({ length: laneCount }, (_, i) => ((row.after[i] ?? null) !== null ? '│' : ' ')).join(''))
 
 // いまの指示より前の数件を、話題の手がかりとして古い順に渡す
 const titleClues = (list: Entry[], target: Entry) => {
@@ -809,8 +867,8 @@ const openPane = async ($: EngineInterface) =>
 async function selectTab($: EngineInterface, tab: PaneTab) {
   await update($, paneTab, () => tab)
   await openPane($)
-  // 人がターミナルで打った git 操作も拾えるよう、開くたびに読み直す
-  if (tab === 'git') await refreshGraph($).catch(() => {})
+  // 人がターミナルで打った git 操作も拾えるよう、開くたびに読み直す。読み進めた分は捨てて頭から出す
+  if (tab === 'git') await refreshGraph($, GRAPH_PAGE).catch(() => {})
 }
 
 // ペインは開きっぱなしにせず、帯を押したときだけ出し、もう一度押すと閉じる
@@ -1263,6 +1321,13 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // 下の端が近づいたら続きを読む。先に動かしてから読むので、スクロールは待たせない
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    const isNearEnd = e.by > 0 && e.offset + e.bodyRows >= e.contentRows - e.bodyRows
+    if (isNearEnd && (await read($, paneTab)) === 'git') void loadMoreGraph($)
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const parts = $.ui.resolve(e)
     const { Box, Text, Button } = parts
@@ -1289,7 +1354,7 @@ export const register: Register = on => {
       const Svg = e.surface === 'desktop' && 'Svg' in parts ? parts.Svg : null
       const loaded = await read($, graph)
       const rows = layoutGraph(loaded?.commits ?? [])
-      const laneCount = Math.max(1, ...rows.map(row => Math.max(row.before.length, row.after.length, row.lane + 1)))
+      const laneCount = laneCountOf(rows)
       const at = await $.clock.now()
       const worktreeBranches = loaded?.worktreeBranches ?? []
 
@@ -1305,11 +1370,6 @@ export const register: Register = on => {
               <Text dimColor>{loaded ? `${clock(loaded.loadedAt ?? 0)} 時点` : 'git の履歴を読み込んでいます…'}</Text>
             )}
           </Box>
-          {loaded && (
-            <Text dimColor>
-              {`全ブランチの直近 ${rows.length} コミット ・ 件名を押すとハッシュ、ブランチ名を押すと名前をコピー`}
-            </Text>
-          )}
           {where && where.dirty > 0 && (
             <Text color="yellow">
               ✏️ 未コミットの変更 {where.dirty} 件{where.branch ? `(${branchLabel(where.branch)})` : ''}
@@ -1321,39 +1381,52 @@ export const register: Register = on => {
               const sha = row.commit.sha
               const color = laneColor(row.lane)
               return (
-                <Box key={`graph-${sha}`} flexDirection="row" alignItems="center" gap={1}>
+                <Box key={`graph-${sha}`} flexDirection="row" gap={1}>
                   <Box flexShrink={0}>
                     {Svg ? (
-                      <Svg source={graphLanesSvg(row, laneCount)} alt={sha.slice(0, 7)} width={laneCount * LANE_W} height={ROW_H} />
+                      <Svg source={graphLanesSvg(row, laneCount)} alt={sha.slice(0, 7)} width={lanesWidthOf(laneCount)} height={ROW_H} />
                     ) : (
-                      <Text color={color}>{graphRowLanes(row, laneCount)}</Text>
+                      <Box flexDirection="column">
+                        <Text color={color}>{graphRowLanes(row, laneCount)}</Text>
+                        <Text dimColor>{graphRowTail(row, laneCount)}</Text>
+                      </Box>
                     )}
                   </Box>
-                  {refBadges(row.commit.refs, worktreeBranches).map(badge => (
-                    <Box key={`ref-${sha}-${badge.copy}`} flexShrink={0}>
-                      <Button key={`ref-${sha}-${badge.copy}`} plain onPress={press => void copyText($, badge.copy, press.surface)}>
-                        <Text
-                          bold={badge.isHead}
-                          color={badge.isRemote ? color : 'white'}
-                          backgroundColor={badge.isRemote ? undefined : color}
-                        >
-                          {badge.isRemote ? `[${badge.text}]` : ` ${badge.text} `}
-                        </Text>
-                      </Button>
-                    </Box>
-                  ))}
-                  <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                  {/* 件名は線のすぐ右から端まで使う。ブランチ名・作者・時刻は下の段に回して件名を押し出さない */}
+                  <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                     <Button key={`copy-${sha}`} plain onPress={press => void copyText($, sha.slice(0, 7), press.surface)}>
-                      <Text wrap="truncate-end">{row.commit.subject}</Text>
+                      <Text wrap="truncate-end" weight="medium">
+                        {row.commit.subject}
+                      </Text>
                     </Button>
-                  </Box>
-                  <Box flexShrink={0}>
-                    <Text dimColor>{`${row.commit.author} ・ ${ago(Math.max(0, Math.round(at / 1000) - row.commit.at))}`}</Text>
+                    <Box flexDirection="row" alignItems="center" gap={1} overflow="hidden">
+                      {refBadges(row.commit.refs, worktreeBranches).map(badge => (
+                        <Box key={`ref-${sha}-${badge.copy}`} flexShrink={0}>
+                          <Button key={`ref-${sha}-${badge.copy}`} plain onPress={press => void copyText($, badge.copy, press.surface)}>
+                            <Text
+                              size="footnote"
+                              bold={badge.isHead}
+                              color={badge.isRemote ? color : 'white'}
+                              backgroundColor={badge.isRemote ? undefined : color}
+                            >
+                              {badge.isRemote ? `[${badge.text}]` : ` ${badge.text} `}
+                            </Text>
+                          </Button>
+                        </Box>
+                      ))}
+                      <Box flexShrink={1} minWidth={0}>
+                        <Text dimColor size="footnote" wrap="truncate-end">
+                          {`${row.commit.author} ・ ${ago(Math.max(0, Math.round(at / 1000) - row.commit.at))}`}
+                        </Text>
+                      </Box>
+                    </Box>
                   </Box>
                 </Box>
               )
             })}
           </Box>
+          {/* スクロールの通知が届かない画面でも続きを読めるよう、ボタンも置く */}
+          {loaded?.hasMore && <Button key="graph-more" label="続きを読み込む" onPress={() => void loadMoreGraph($)} />}
         </Box>
       )
     }
@@ -1369,21 +1442,20 @@ export const register: Register = on => {
     const waiting = numbered.filter(({ entry }) => isQueued(entry)).reverse()
     const past = numbered.filter(({ entry }) => !isRunning(entry) && !isQueued(entry))
 
+    const isTerminal = e.surface === 'terminal'
+
+    // 頼んだことの次の行に出す状態。時刻は左の列、コミットは下の一覧に出すので、ここには重ねない
     const meta = (entry: Entry, number: number) => {
       const seconds = elapsedOf(entry, current)
       const order = isQueued(entry) ? waiting.findIndex(item => item.entry.id === entry.id) + 1 : 0
+      const color = STATUS_COLOR[entry.status]
       return (
-        <Text wrap="wrap">
-          <Text color={toneOf(entry)} bold={isRunning(entry)}>
-            {ICON[entry.status]} {STATUS_WORD[entry.status]}
-            {order > 0 ? ` ${order}番目` : ''}
-          </Text>
-          <Text dimColor>
-            {` #${number} ・ ${clock(entry.at)}`}
-            {seconds === null ? '' : ` ・ ${duration(seconds)}`}
-            {entry.files.length > 0 ? ` ・ ファイル${entry.files.length}` : ''}
-            {entry.commits.length > 0 ? ` ・ コミット${entry.commits.length}` : ''}
-          </Text>
+        <Text wrap="wrap" size="footnote" color={color} dimColor={!color} bold={isRunning(entry)}>
+          {STATUS_WORD[entry.status]}
+          {order > 0 ? ` ${order}番目` : ''}
+          {` #${number}`}
+          {seconds === null ? '' : ` ・ ${duration(seconds)}`}
+          {entry.files.length > 0 ? ` ・ ファイル${entry.files.length}` : ''}
         </Text>
       )
     }
@@ -1399,59 +1471,76 @@ export const register: Register = on => {
       </Text>
     )
 
-    // 作業中と待ちは指示の全文と段階を、終わった指示は指示と作業の要約を見せる
+    const today = dayOf(await $.clock.now())
+
+    // 左に時刻とそこから下へ伸びる線、右に中身。枠で囲まず、時刻を縦の線でつないで流れとして読ませる。
+    // 時刻は状態の色で出す。今日でない指示は、時刻の上に日付を添える。
+    // 作業中と待ちは指示の全文を、終わった指示は頼んだこと(太字)と行われたこと(薄字)の要約を見せる
     const card = (entry: Entry, number: number) => {
       const isPast = !isRunning(entry) && !isQueued(entry)
       // コミットの一覧に出ているコミットは、操作の一覧に重ねて出さない
       const ops = entry.gitOps.filter(
         found => !found.sha || !entry.commits.some(commit => commit.sha.startsWith(found.sha ?? '')),
       )
+      const color = STATUS_COLOR[entry.status]
       return (
-        <Box
-          key={`card-${entry.id}`}
-          flexDirection="column"
-          borderStyle="round"
-          borderColor={toneOf(entry)}
-          paddingX={1}
-        >
-          {meta(entry, number)}
-          {isPast ? (
-            <Box flexDirection="column">
-              <Text wrap="wrap">
-                <Text dimColor>指示 </Text>
-                {entry.ask ?? firstLine(entry.text)}
+        <Box key={`card-${entry.id}`} flexDirection="row" gap={1}>
+          <Box flexShrink={0} width={5} flexDirection="column" alignItems="center">
+            {dayOf(entry.at) !== today && dayOf(entry.at) !== '' && (
+              <Text dimColor size="footnote" tabular>
+                {dayOf(entry.at)}
               </Text>
-              {entry.summary && (
-                <Text wrap="wrap">
-                  <Text dimColor>作業 </Text>
-                  {entry.summary}
+            )}
+            <Text color={color} dimColor={!color} bold={isRunning(entry)} size="footnote" tabular>
+              {clock(entry.at)}
+            </Text>
+            {/* ターミナルは細い線を描けないので、時刻だけを縦に並べる */}
+            {!isTerminal && <Box flexGrow={1} width={0.2} backgroundColor="promptBorder" />}
+          </Box>
+          <Box
+            flexDirection="column"
+            flexGrow={1}
+            flexShrink={1}
+            minWidth={0}
+            paddingX={1}
+            paddingBottom={1}
+            backgroundColor={isRunning(entry) ? 'userMessageBackground' : undefined}
+          >
+            {/* 横に並べると狭い幅で文字が重なるので、状態は次の行に出す */}
+            <Text wrap="wrap" weight="semibold">
+              {isPast ? (entry.ask ?? firstLine(entry.text)) : entry.text}
+            </Text>
+            {meta(entry, number)}
+            {isPast && entry.summary && (
+              <Text wrap="wrap" dimColor>
+                {entry.summary}
+              </Text>
+            )}
+            {entry.commits.map(commit => (
+              <Box key={`${entry.id}-commit-${commit.sha}`} flexDirection="column">
+                <Text wrap="wrap" dimColor={commit.state === 'gone'} strikethrough={commit.state === 'gone'}>
+                  <Text color={COMMIT_COLOR[commit.state]}>●</Text>
+                  <Text dimColor mono>{` ${commit.sha.slice(0, 7)} `}</Text>
+                  {commit.subject}
                 </Text>
-              )}
-            </Box>
-          ) : (
-            <Text wrap="wrap">{entry.text}</Text>
-          )}
-          {entry.commits.length + ops.length > 0 && (
-            <Box flexDirection="column" marginTop={1}>
-              {entry.commits.map(commit => (
-                <Text wrap="wrap" key={`${entry.id}-commit-${commit.sha}`}>
-                  <Text color={COMMIT_COLOR[commit.state]}>● {commitWord(commit.state, where?.base ?? '基点')}</Text>
-                  <Text dimColor={commit.state === 'gone'} strikethrough={commit.state === 'gone'}>
-                    {` ${commit.sha.slice(0, 7)} ${commit.subject}`}
-                  </Text>
+                <Text wrap="wrap" size="footnote" color={COMMIT_COLOR[commit.state]}>
+                  {`  ${commitWord(commit.state, where?.base ?? '基点')}`}
                 </Text>
-              ))}
-              {ops.map((found, i) => (
-                <Text wrap="wrap" key={`${entry.id}-op-${i}`}>
-                  <Text color="cyan">◆ {GIT_OP_WORD[found.kind]}</Text>
-                  {found.label ? ` ${found.label}` : ''}
-                </Text>
-              ))}
-            </Box>
-          )}
+              </Box>
+            ))}
+            {ops.map((found, i) => (
+              <Text wrap="wrap" dimColor size="footnote" key={`${entry.id}-op-${i}`}>
+                {gitOpText(found)}
+              </Text>
+            ))}
+          </Box>
         </Box>
       )
     }
+
+    // 行のあいだを空けると縦の線が途切れるので、隙間なく積む
+    const cards = (items: { entry: Entry; number: number }[]) =>
+      items.length > 0 && <Box flexDirection="column">{items.map(({ entry, number }) => card(entry, number))}</Box>
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -1465,7 +1554,7 @@ export const register: Register = on => {
           </Text>
         </Text>
         {list.length === 0 && <Text dimColor>まだ指示はありません。</Text>}
-        {active.map(({ entry, number }) => card(entry, number))}
+        {cards(active)}
         {remaining.length > 0 && (
           <Box flexDirection="column">
             <Text bold>タスク 残り{remaining.length}</Text>
@@ -1475,9 +1564,9 @@ export const register: Register = on => {
           </Box>
         )}
         {waiting.length > 0 && <Text dimColor>待ち</Text>}
-        {waiting.map(({ entry, number }) => card(entry, number))}
+        {cards(waiting)}
         {past.length > 0 && active.length + waiting.length > 0 && <Text dimColor>これまで</Text>}
-        {past.map(({ entry, number }) => card(entry, number))}
+        {cards(past)}
       </Box>
     )
   })

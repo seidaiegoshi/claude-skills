@@ -59,6 +59,8 @@ describe('作業中に打った指示の待ち', () => {
 
 describe('モデルのタスク一覧', () => {
   test('TaskCreate で積み、TaskUpdate で状態を変え、deleted で消す', async ($, on) => {
+    // 履歴タブは今日の日付を知るために時計を読む
+    setup(on)
     let created = 0
     on('tool.call', { tool: 'TaskCreate' }, (_$, e) => ({
       result: { task: { id: String(++created), subject: e.subject } },
@@ -80,6 +82,8 @@ describe('モデルのタスク一覧', () => {
   })
 
   test('TodoWrite は一覧を丸ごと置き換え、終わったタスクは出さない', async ($, on) => {
+    // 履歴タブは今日の日付を知るために時計を読む
+    setup(on)
     on('tool.call', { tool: 'TodoWrite' }, (_$, e) => ({ result: { oldTodos: [], newTodos: e.todos } }))
 
     await $.tool.call({

@@ -120,7 +120,6 @@ describe('作業のコミットとマージ状況', () => {
     await runGit($, 'git commit -m 画面を直す')
 
     const shown = await paneText($)
-    expect(shown).toMatch(/コミット1/)
     expect(shown).toMatch(/未マージ/)
     expect(shown).toMatch(/2222222 画面を直す/)
   })
@@ -168,8 +167,9 @@ describe('作業のコミットとマージ状況', () => {
     await complete($, 't1', 'answer')
 
     const shown = await paneText($)
-    expect(shown).toMatch(/完了 #1 ・ [^\n]*コミット1/)
-    expect(shown).not.toMatch(/待ち 1番目 #2 ・ [^\n]*コミット/)
+    // コミットは、その指示の状態の行のすぐ下に並ぶ
+    expect(shown).toMatch(/完了 #1[^\n]*\n● 2222222 一つ目のコミット/)
+    expect(shown).not.toMatch(/待ち 1番目 #2[^\n]*\n● /)
   })
 
   test('指示の外で増えたコミットは拾わない', async ($, on) => {
