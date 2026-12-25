@@ -9,7 +9,7 @@ const answered = (text: string) => ({ value: { isAnswered: true as const, text, 
 const finish = ($: Engine, turnId: string, answer: string) =>
   $.turn.complete({ reason: 'answer', answer, durationMs: 0, isAborted: false, turnId })
 
-// 枠の色(今は枠を描かない)と、文字の色、SVG の数
+// 枠の色(今は枠を描かない)と、箱の塗りの色、文字の色、SVG の数
 const cardColors = async ($: Engine, surface: 'terminal' | 'desktop') => {
   const ui = await $.ui.mount({
     plugin: 'session-log',
@@ -24,6 +24,7 @@ const cardColors = async ($: Engine, surface: 'terminal' | 'desktop') => {
   await ui.unmount()
   return {
     borders: boxes.map(box => box.props.borderColor).filter(Boolean),
+    fills: boxes.map(box => box.props.backgroundColor).filter(Boolean),
     blueTexts: texts.filter(text => text.props.color === 'blue').map(text => text.text),
     svgCount: svgs.length,
   }
@@ -43,7 +44,7 @@ describe('入力欄の上の帯', () => {
 })
 
 describe('ペインのカード', () => {
-  test('今日の指示は時刻だけ、日付をまたいだ指示は時刻の上に日付を添える', async ($, on) => {
+  test('今日の指示は時刻だけ、日付をまたいだ指示は日付の見出しの下に並べる', async ($, on) => {
     const clock = setup(on)
 
     await submit($, clock, '昨日の指示')
@@ -56,11 +57,11 @@ describe('ペインのカード', () => {
     await submit($, clock, '今日の指示')
     const shown = await paneText($)
     expect(shown).toMatch(/^1\/1\n09:16\n昨日の指示$/m)
-    expect(shown).toMatch(/^09:16\n今日の指示$/m)
+    expect(shown).toMatch(/^09:16\n作業中\n#2 ・ 0秒\n今日の指示$/m)
   })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    test(`${surface}: 作業中の指示は枠で囲まず、時刻と状態を青い文字で出す。進捗バーは出さない`, async ($, on) => {
+    test(`${surface}: 作業中の指示は枠で囲まず、時刻を青い文字、状態を塗りの札で出す。進捗バーは出さない`, async ($, on) => {
       const clock = setup(on)
 
       await submit($, clock, '一覧を直して')
@@ -69,10 +70,11 @@ describe('ペインのカード', () => {
       const shown = await paneText($, surface)
       expect(shown).toMatch(/一覧を直して/)
       expect(shown).not.toMatch(/%|█|░/)
-      const { borders, blueTexts, svgCount } = await cardColors($, surface)
+      const { borders, fills, blueTexts, svgCount } = await cardColors($, surface)
       expect(borders).toEqual([])
       expect(blueTexts.some(text => /^\d\d:\d\d$/.test(text))).toBe(true)
-      expect(blueTexts.join('\n')).toMatch(/作業中 #1/)
+      expect(fills).toContain('#0EA5E9')
+      expect(shown).toMatch(/^作業中\n#1/m)
       expect(svgCount).toBe(0)
     })
   }
@@ -95,7 +97,7 @@ describe('ペインのカード', () => {
     const shown = await paneText($)
     // 「指示」「作業」の見出しは付けず、頼んだことと行われたことを別の行に出す
     expect(shown).toMatch(/^一覧の見出しの文言修正$/m)
-    expect(shown).toMatch(/^見出しを3か所直し、テストを通した$/m)
+    expect(shown).toMatch(/^一覧の見出しの文言修正\n見出しを3か所直し、テストを通した\n完了 #1/m)
     expect(shown).not.toMatch(/^(指示|作業) (?!\d)/m)
     expect(shown).not.toMatch(/対象は下の3か所/)
   })
