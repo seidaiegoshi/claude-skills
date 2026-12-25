@@ -11,17 +11,17 @@ describe('作業中に打った指示の待ち', () => {
     await submit($, clock, '二つ目', 't1')
 
     let shown = await paneText($)
-    expect(shown).toMatch(/作業中 #1/)
-    expect(shown).toMatch(/待ち 1番目 #2/)
+    expect(shown).toMatch(/作業中\n#1/)
+    expect(shown).toMatch(/待ち 1番目\n#2/)
 
     await complete($, 't1', 'answer')
     shown = await paneText($)
     expect(shown).toMatch(/完了 #1/)
-    expect(shown).toMatch(/待ち 1番目 #2/)
+    expect(shown).toMatch(/待ち 1番目\n#2/)
 
     await $.turn.start({ text: '二つ目', turnId: 't2' })
     shown = await paneText($)
-    expect(shown).toMatch(/作業中 #2/)
+    expect(shown).toMatch(/作業中\n#2/)
     expect(shown).not.toMatch(/待ち \d+番目/)
   })
 
@@ -34,7 +34,7 @@ describe('作業中に打った指示の待ち', () => {
     await $.prompt.attachment({ type: 'queued_command', text: 'The user sent: 追加の指示' } as never)
 
     let shown = await paneText($)
-    expect(shown).toMatch(/作業中 #2/)
+    expect(shown).toMatch(/作業中\n#2/)
     expect(shown).not.toMatch(/待ち \d+番目/)
 
     await complete($, 't1', 'answer')
@@ -52,8 +52,8 @@ describe('作業中に打った指示の待ち', () => {
     await complete($, 't1', 'aborted')
 
     const shown = await paneText($)
-    expect(shown).toMatch(/中断 #1/)
-    expect(shown).toMatch(/中断 #2/)
+    expect(shown).toMatch(/中断\n#1/)
+    expect(shown).toMatch(/中断\n#2/)
   })
 })
 

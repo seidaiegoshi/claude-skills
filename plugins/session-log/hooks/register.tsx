@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionRateLimit, UiPressArgument } from 'claude-code'
+import type { Elements, EngineInterface, Register, SessionRateLimit, UiPressArgument } from 'claude-code'
 
 import type {
   Background,
@@ -63,6 +63,14 @@ const STATUS_COLOR: Record<EntryStatus, string | undefined> = {
   done: undefined,
   aborted: '#E0682C',
   error: 'red',
+}
+// 終わっていない・うまく終わらなかった指示だけ、状態を塗りの札で目立たせる。完了は塗らない
+const STATUS_FILL: Record<EntryStatus, string | undefined> = {
+  queued: '#F59E0B',
+  running: '#0EA5E9',
+  done: undefined,
+  aborted: '#F97316',
+  error: '#EF4444',
 }
 const STATUS_WORD: Record<EntryStatus, string> = {
   queued: '待ち',
@@ -189,6 +197,8 @@ const COMMIT_COLOR: Record<CommitState, string> = {
   gone: 'gray',
 }
 
+const COMMIT_ORDER: CommitState[] = ['branch', 'merged', 'pushed', 'gone']
+
 const commitWord = (state: CommitState, base: string) =>
   ({
     branch: '未マージ',
@@ -237,22 +247,8 @@ const CHIP_STYLE: Record<ChipKind, { color: string; name: string; emoji: string;
 
 const ICON_SIZE = 14
 
-// 帯の札。デスクトップのボタンは中の文字の色を描かないので、色は Button の外に置いた線画で出す。
-// ターミナルは線画を描けないので、絵文字と色付きの文字にする
-const TAB_STYLE: Record<PaneTab, { color: string; label: string; emoji: string; icon: string }> = {
-  history: {
-    color: '#3B82F6',
-    label: '履歴',
-    emoji: '🕘',
-    icon: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
-  },
-  git: {
-    color: '#E0682C',
-    label: 'Git',
-    emoji: '🔀',
-    icon: '<circle cx="5" cy="6" r="3"/><path d="M5 9v6"/><circle cx="5" cy="18" r="3"/><path d="M12 3v18"/><circle cx="19" cy="6" r="3"/><path d="M16 15.7A9 9 0 0 0 19 9"/>',
-  },
-}
+// 帯の札の名前
+const TAB_LABEL: Record<PaneTab, string> = { history: '履歴', git: 'GitGraph' }
 
 const lineSvg = (color: string, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" ` +
@@ -882,6 +878,42 @@ const graphRowLanes = (row: GraphRow, laneCount: number) =>
 const graphRowTail = (row: GraphRow, laneCount: number) =>
   capLanes(Array.from({ length: laneCount }, (_, i) => ((row.after[i] ?? null) !== null ? '│' : ' ')).join(''))
 
+type BadgeParts = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button'>
+type PressBadge = {
+  key: string
+  text: string
+  fill: string
+  color?: string
+  isBold?: boolean
+  onPress: (press: UiPressArgument) => void
+}
+
+// 押せる塗りの札。デスクトップは、ボタンの中の文字に直接付けた色を描かず、中に箱を入れると箱ごと描く。
+// ほかの画面は、中の箱を描かないか左に余白を足すので、塗りをボタンの外の箱に付ける
+const pressBadge = (parts: BadgeParts, surface: string, { key, text, fill, color, isBold, onPress }: PressBadge) => {
+  const { Box, Text, Button } = parts
+  const label = (
+    <Text size="footnote" bold={isBold} color={color}>
+      {text}
+    </Text>
+  )
+  return surface === 'desktop' ? (
+    <Box key={`${key}-badge`} flexShrink={0}>
+      <Button key={key} label={text} plain onPress={onPress}>
+        <Box paddingX={1} backgroundColor={fill}>
+          {label}
+        </Box>
+      </Button>
+    </Box>
+  ) : (
+    <Box key={`${key}-badge`} flexShrink={0} paddingX={1} backgroundColor={fill}>
+      <Button key={key} plain onPress={onPress}>
+        {label}
+      </Button>
+    </Box>
+  )
+}
+
 // いまの指示より前の数件を、話題の手がかりとして古い順に渡す
 const titleClues = (list: Entry[], target: Entry) => {
   const before = list.filter(entry => entry.id < target.id).slice(-TITLE_HISTORY)
@@ -1457,21 +1489,26 @@ export const register: Register = on => {
                       </Text>
                     </Button>
                     <Box flexDirection="row" alignItems="center" gap={1} overflow="hidden">
-                      {refBadges(row.commit.refs, worktreeBranches).map(badge => (
-                        // 塗りは文字でなく箱に付け、余白ごと色を敷いて札の形に見せる
-                        <Box
-                          key={`ref-${sha}-${badge.copy}`}
-                          flexShrink={0}
-                          paddingX={badge.isTag ? 0 : 1}
-                          backgroundColor={badge.isTag ? undefined : color}
-                        >
-                          <Button key={`ref-${sha}-${badge.copy}`} plain onPress={press => void copyText($, badge.copy, press.surface)}>
-                            <Text size="footnote" bold={badge.isHead} color={badge.isTag ? color : BADGE_TEXT}>
-                              {badge.isTag ? `[${badge.text}]` : badge.text}
-                            </Text>
-                          </Button>
-                        </Box>
-                      ))}
+                      {refBadges(row.commit.refs, worktreeBranches).map(badge => {
+                        const key = `ref-${sha}-${badge.copy}`
+                        const onPress = (press: UiPressArgument) => void copyText($, badge.copy, press.surface)
+                        return badge.isTag ? (
+                          <Box key={`${key}-tag`} flexShrink={0}>
+                            <Button key={key} plain onPress={onPress}>
+                              <Text size="footnote" color={color}>{`[${badge.text}]`}</Text>
+                            </Button>
+                          </Box>
+                        ) : (
+                          pressBadge(parts, e.surface, {
+                            key,
+                            text: badge.text,
+                            fill: color,
+                            color: BADGE_TEXT,
+                            isBold: badge.isHead,
+                            onPress,
+                          })
+                        )
+                      })}
                       <Box flexShrink={1} minWidth={0}>
                         <Text dimColor size="footnote" wrap="truncate-end">
                           {`${row.commit.author} ・ ${ago(Math.max(0, Math.round(at / 1000) - row.commit.at))}`}
@@ -1502,21 +1539,60 @@ export const register: Register = on => {
 
     const isTerminal = e.surface === 'terminal'
 
-    // 頼んだことの次の行に出す状態。時刻は左の列、コミットは下の一覧に出すので、ここには重ねない
+    // 状態と番号・時間。完了は最後の行に薄く、それ以外は塗りの札で頭に出す
     const meta = (entry: Entry, number: number) => {
       const seconds = elapsedOf(entry, current)
       const order = isQueued(entry) ? waiting.findIndex(item => item.entry.id === entry.id) + 1 : 0
-      const color = STATUS_COLOR[entry.status]
-      return (
-        <Text wrap="wrap" size="footnote" color={color} dimColor={!color} bold={isRunning(entry)}>
-          {STATUS_WORD[entry.status]}
-          {order > 0 ? ` ${order}番目` : ''}
-          {` #${number}`}
-          {seconds === null ? '' : ` ・ ${duration(seconds)}`}
-          {entry.files.length > 0 ? ` ・ ファイル${entry.files.length}` : ''}
+      const fill = STATUS_FILL[entry.status]
+      const word = `${STATUS_WORD[entry.status]}${order > 0 ? ` ${order}番目` : ''}`
+      const rest = [
+        `#${number}`,
+        seconds === null ? '' : duration(seconds),
+        entry.files.length > 0 ? `ファイル${entry.files.length}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ・ ')
+      return fill ? (
+        <Box flexDirection="row" gap={1}>
+          <Box flexShrink={0} paddingX={1} backgroundColor={fill}>
+            <Text size="footnote" bold color={BADGE_TEXT}>
+              {word}
+            </Text>
+          </Box>
+          <Text size="footnote" dimColor>
+            {rest}
+          </Text>
+        </Box>
+      ) : (
+        <Text wrap="wrap" size="footnote" dimColor>
+          {`${word} ${rest}`}
         </Text>
       )
     }
+
+    // 同じ状態のコミットをまとめ、状態は見出しに1度だけ出す
+    const commitGroups = (entry: Entry) =>
+      COMMIT_ORDER.map(state => ({ state, commits: entry.commits.filter(commit => commit.state === state) }))
+        .filter(({ commits }) => commits.length > 0)
+        .map(({ state, commits }) => (
+          <Box key={`${entry.id}-commits-${state}`} flexDirection="column">
+            <Text wrap="wrap" size="footnote" color={COMMIT_COLOR[state]}>
+              {`コミット ${commits.length} ・ ${commitWord(state, where?.base ?? '基点')}`}
+            </Text>
+            {commits.map(commit => (
+              <Text
+                key={`${entry.id}-commit-${commit.sha}`}
+                wrap="wrap"
+                dimColor={state === 'gone'}
+                strikethrough={state === 'gone'}
+              >
+                <Text color={COMMIT_COLOR[state]}>●</Text>
+                <Text dimColor mono>{` ${commit.sha.slice(0, 7)} `}</Text>
+                {commit.subject}
+              </Text>
+            ))}
+          </Box>
+        ))
 
     const stepRow = (key: string, state: 'past' | 'now' | 'later', label: string) => (
       <Text wrap="wrap" key={key}>
@@ -1532,7 +1608,7 @@ export const register: Register = on => {
     const today = dayOf(await $.clock.now())
 
     // 左に時刻とそこから下へ伸びる線、右に中身。枠で囲まず、時刻を縦の線でつないで流れとして読ませる。
-    // 時刻は状態の色で出す。今日でない指示は、時刻の上に日付を添える。
+    // 時刻は状態の色で出す。
     // 作業中と待ちは指示の全文を、終わった指示は頼んだこと(太字)と行われたこと(薄字)の要約を見せる
     const card = (entry: Entry, number: number) => {
       const isPast = !isRunning(entry) && !isQueued(entry)
@@ -1544,11 +1620,6 @@ export const register: Register = on => {
       return (
         <Box key={`card-${entry.id}`} flexDirection="row" gap={1}>
           <Box flexShrink={0} width={5} flexDirection="column" alignItems="center">
-            {dayOf(entry.at) !== today && dayOf(entry.at) !== '' && (
-              <Text dimColor size="footnote" tabular>
-                {dayOf(entry.at)}
-              </Text>
-            )}
             <Text color={color} dimColor={!color} bold={isRunning(entry)} size="footnote" tabular>
               {clock(entry.at)}
             </Text>
@@ -1564,41 +1635,44 @@ export const register: Register = on => {
             paddingBottom={1}
             backgroundColor={isRunning(entry) ? 'userMessageBackground' : undefined}
           >
-            {/* 横に並べると狭い幅で文字が重なるので、状態は次の行に出す */}
+            {entry.status !== 'done' && meta(entry, number)}
             <Text wrap="wrap" weight="semibold">
               {isPast ? (entry.ask ?? firstLine(entry.text)) : entry.text}
             </Text>
-            {meta(entry, number)}
             {isPast && entry.summary && (
               <Text wrap="wrap" dimColor>
                 {entry.summary}
               </Text>
             )}
-            {entry.commits.map(commit => (
-              <Box key={`${entry.id}-commit-${commit.sha}`} flexDirection="column">
-                <Text wrap="wrap" dimColor={commit.state === 'gone'} strikethrough={commit.state === 'gone'}>
-                  <Text color={COMMIT_COLOR[commit.state]}>●</Text>
-                  <Text dimColor mono>{` ${commit.sha.slice(0, 7)} `}</Text>
-                  {commit.subject}
-                </Text>
-                <Text wrap="wrap" size="footnote" color={COMMIT_COLOR[commit.state]}>
-                  {`  ${commitWord(commit.state, where?.base ?? '基点')}`}
-                </Text>
-              </Box>
-            ))}
+            {commitGroups(entry)}
             {ops.map((found, i) => (
               <Text wrap="wrap" dimColor size="footnote" key={`${entry.id}-op-${i}`}>
                 {gitOpText(found)}
               </Text>
             ))}
+            {entry.status === 'done' && meta(entry, number)}
           </Box>
         </Box>
       )
     }
 
-    // 行のあいだを空けると縦の線が途切れるので、隙間なく積む
+    // 行のあいだを空けると縦の線が途切れるので、隙間なく積む。今日でない指示は、日付が変わるところに見出しを置く
     const cards = (items: { entry: Entry; number: number }[]) =>
-      items.length > 0 && <Box flexDirection="column">{items.map(({ entry, number }) => card(entry, number))}</Box>
+      items.length > 0 && (
+        <Box flexDirection="column">
+          {items.flatMap(({ entry, number }, i) => {
+            const day = dayOf(entry.at)
+            const above = items[i - 1]
+            const isNewDay = day !== '' && day !== (above ? dayOf(above.entry.at) : today)
+            const heading = (
+              <Box key={`day-${entry.id}`} paddingBottom={1}>
+                <Text bold>{day === today ? '今日' : day}</Text>
+              </Box>
+            )
+            return isNewDay ? [heading, card(entry, number)] : [card(entry, number)]
+          })}
+        </Box>
+      )
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -1646,19 +1720,15 @@ export const register: Register = on => {
     // ターミナルの部品表にも Svg はあるが何も描かれないので、デスクトップだけで使う
     const Svg = e.surface === 'desktop' && 'Svg' in parts ? parts.Svg : null
 
-    const tabIcon = (key: string, tab: PaneTab) => {
-      const style = TAB_STYLE[tab]
-      return (
-        <Box key={`${key}-chip`} flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
-          {Svg && <Svg source={lineSvg(style.color, style.icon)} alt={style.label} width={ICON_SIZE} height={ICON_SIZE} />}
-          <Button key={key} plain onPress={() => void togglePane($, tab)}>
-            <Text color={style.color} bold>
-              {Svg ? style.label : `${style.emoji} ${style.label}`}
-            </Text>
-          </Button>
-        </Box>
-      )
-    }
+    // 隣のタイトルと見分けて押せると分かるよう、薄く塗った札にする
+    const tabChip = (key: string, tab: PaneTab) =>
+      pressBadge(parts, e.surface, {
+        key,
+        text: TAB_LABEL[tab],
+        fill: 'userMessageBackground',
+        isBold: true,
+        onPress: () => void togglePane($, tab),
+      })
 
     // デスクトップは線画のアイコン、ターミナルは絵文字を添える
     const chipView = (chip: Chip) => {
@@ -1714,8 +1784,8 @@ export const register: Register = on => {
     // Button は幅を持たないので、包む Box で残りの幅に縛らないと長いタイトルが折り返さずはみ出す。タイトルは履歴を開く
     const titleRow = (
       <Box flexDirection="row" gap={1}>
-        {tabIcon('band-history', 'history')}
-        {tabIcon('band-git', 'git')}
+        {tabChip('band-history', 'history')}
+        {tabChip('band-git', 'git')}
         <Box flexGrow={1} flexShrink={1} minWidth={0}>
           <Button key={PANE} plain onPress={() => void togglePane($, 'history')}>
             <Text wrap="wrap">{title}</Text>

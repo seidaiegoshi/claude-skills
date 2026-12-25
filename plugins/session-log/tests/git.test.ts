@@ -103,10 +103,10 @@ const fakeGit = (on: On) => {
 
 const runGit = ($: Engine, command: string) => $.tool.call({ tool: 'Bash', command })
 
-// 帯の札は1枚ずつ別の Text になる。タイトル(Haiku が答えないので指示の1行目)より前を、3行目の履歴・Git の札を除いて切り出す
+// 帯の札は1枚ずつ別の Text になる。タイトル(Haiku が答えないので指示の1行目)より前を、3行目の履歴・GitGraph の札を除いて切り出す
 const placeRow = async ($: Engine, title = '見せて') => {
   const texts = (await bandText($)).split('\n').map(text => text.trim())
-  return texts.slice(0, texts.indexOf(title)).filter(text => text !== '🕘 履歴' && text !== '🔀 Git')
+  return texts.slice(0, texts.indexOf(title)).filter(text => text !== '履歴' && text !== 'GitGraph')
 }
 
 // クラウドの clone を真似る。ワークツリーは無く、origin/HEAD も無い
@@ -286,8 +286,8 @@ describe('作業のコミットとマージ状況', () => {
 
     const shown = await paneText($)
     // コミットは、その指示の状態の行のすぐ下に並ぶ
-    expect(shown).toMatch(/完了 #1[^\n]*\n● 2222222 一つ目のコミット/)
-    expect(shown).not.toMatch(/待ち 1番目 #2[^\n]*\n● /)
+    expect(shown).toMatch(/コミット 1 ・ 未マージ\n● 2222222 一つ目のコミット(\n.*){2}\n完了 #1/)
+    expect(shown).not.toMatch(/待ち 1番目\n#2[^\n]*\n二つ目\n(コミット|●)/)
   })
 
   test('指示の外で増えたコミットは拾わない', async ($, on) => {
@@ -329,7 +329,7 @@ describe('作業のコミットとマージ状況', () => {
   })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    test(`${surface}: 帯の履歴・Git の札は、3行目のタイトルの手前にアイコンと名前で並べる`, async ($, on) => {
+    test(`${surface}: 帯の履歴・GitGraph の札は、3行目のタイトルの手前にアイコンなしの塗りの札で並べる`, async ($, on) => {
       const clock = setup(on)
       const git = fakeGit(on)
       git.repo.branch = 'claude/116-manifest-print'
@@ -348,22 +348,18 @@ describe('作業のコミットとマージ状況', () => {
       await ui.unmount()
 
       const at = (match: (element: (typeof all)[number]) => boolean) => all.findIndex(match)
-      const historyIcon = at(element => element.type === 'Button' && element.key === 'band-history')
-      const gitIcon = at(element => element.type === 'Button' && element.key === 'band-git')
+      const historyChip = at(element => element.type === 'Button' && element.key === 'band-history')
+      const gitChip = at(element => element.type === 'Button' && element.key === 'band-git')
       const branch = at(element => element.type === 'Text' && element.text.includes('manifest-print'))
       const title = at(element => element.type === 'Text' && element.text === '見せて')
 
-      expect(all[historyIcon]?.text).toBe(surface === 'desktop' ? '履歴' : '🕘 履歴')
-      expect(all[gitIcon]?.text).toBe(surface === 'desktop' ? 'Git' : '🔀 Git')
-      expect(branch).toBeLessThan(historyIcon)
-      expect(historyIcon).toBeLessThan(gitIcon)
-      expect(gitIcon).toBeLessThan(title)
-      // デスクトップのボタンは文字の色を描かないので、色はボタンの外の線画で出す
-      if (surface === 'desktop') {
-        const icons = all.filter(element => element.type === 'Svg' && ['履歴', 'Git'].includes(String(element.props.alt)))
-        expect(icons.map(icon => icon.props.alt)).toEqual(['履歴', 'Git'])
-        expect(at(element => element === icons[0])).toBeLessThan(historyIcon)
-      }
+      expect(all[historyChip]?.text).toBe('履歴')
+      expect(all[gitChip]?.text).toBe('GitGraph')
+      expect(branch).toBeLessThan(historyChip)
+      expect(historyChip).toBeLessThan(gitChip)
+      expect(gitChip).toBeLessThan(title)
+      expect(all.filter(element => element.type === 'Box' && element.props.backgroundColor === 'userMessageBackground')).toHaveLength(2)
+      expect(all.some(element => element.type === 'Svg' && ['履歴', 'GitGraph'].includes(String(element.props.alt)))).toBe(false)
     })
   }
 

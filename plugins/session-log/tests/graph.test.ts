@@ -107,14 +107,18 @@ describe('ペインの Git タブ', () => {
       const pane = await mountPane($, surface)
       await pane.press({ key: 'tab-git' })
       const boxes = await pane.findAll({ type: 'Box' })
+      const buttons = await pane.findAll({ type: 'Button' })
+      const texts = await pane.findAll({ type: 'Text' })
       await pane.unmount()
 
-      const fillOf = (key: string) => boxes.find(box => box.props.key === key)?.props.backgroundColor
-      expect(fillOf('ref-c4-develop')).toBe('#0EA5E9')
-      expect(fillOf('ref-c2-claude/feat')).toBe('#D946EF')
-      expect(fillOf('ref-c2-origin/claude/feat')).toBe('#D946EF')
-      expect(boxes.some(box => box.props.key === 'ref-c1-v1')).toBe(true)
-      expect(fillOf('ref-c1-v1')).toBeUndefined()
+      const fillsOf = (text: string) =>
+        boxes.filter(box => box.text === text && box.props.backgroundColor).map(box => box.props.backgroundColor)
+      expect(fillsOf('develop')).toEqual(['#0EA5E9'])
+      expect(fillsOf('🌳 feat')).toEqual(['#D946EF'])
+      expect(fillsOf('origin/claude/feat')).toEqual(['#D946EF'])
+      expect(fillsOf('[🏷 v1]')).toEqual([])
+      expect(texts.find(text => text.text === 'develop')?.props.color).toBe('#111111')
+      expect(buttons.map(button => button.key)).toEqual(expect.arrayContaining(['ref-c4-develop', 'ref-c1-v1']))
     })
   }
 
