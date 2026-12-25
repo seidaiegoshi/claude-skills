@@ -109,6 +109,124 @@ const placeRow = async ($: Engine, title = '見せて') => {
   return texts.slice(0, texts.indexOf(title)).filter(text => text !== '🕘 履歴' && text !== '🔀 Git')
 }
 
+// クラウドの clone を真似る。ワークツリーは無く、origin/HEAD も無い
+const cloudGit = (
+  on: On,
+  options: { branch: string; heads: string[]; remotes: string[]; reflog?: Record<string, string[]>; counts?: Record<string, number> },
+) => {
+  const state = { counts: options.counts ?? {}, reflog: options.reflog ?? {}, branch: options.branch }
+  mock.env(on, { CLAUDE_CODE_REMOTE: 'true' })
+  on('session.repo', () => ({ value: { root: '/repo', remote: null, internal: false, name: null } }))
+  on('process.run', (_$, e) => {
+    const answer = (stdout: string, exitCode = 0) => ({
+      value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    })
+    const [, ...args] = e.argv
+    const command = args.join(' ')
+    if (command === 'rev-parse HEAD') return answer(sha(1))
+    if (command === 'rev-parse --show-toplevel') return answer('/repo')
+    if (command === 'branch --show-current') return answer(state.branch)
+    if (command === 'for-each-ref --format=%(refname:short) refs/heads') return answer(options.heads.join('\n'))
+    if (command === 'for-each-ref --format=%(refname:short) refs/remotes/origin') {
+      return answer(options.remotes.map(name => `origin/${name}`).join('\n'))
+    }
+    if (args[0] === 'rev-parse' && args[1] === '--verify') {
+      const ref = args.at(-1) ?? ''
+      const isKnown =
+        options.heads.some(name => ref === `refs/heads/${name}`) ||
+        options.remotes.some(name => ref === `refs/remotes/origin/${name}`)
+      return isKnown ? answer(sha(1)) : answer('', 1)
+    }
+    if (args[0] === 'reflog') return answer((state.reflog[args[3] ?? ''] ?? []).join('\n'))
+    if (args[0] === 'rev-list') return answer(String(state.counts[args.slice(2).join(' ')] ?? 0))
+    return answer('', 1)
+  })
+  return state
+}
+
+const UNPUSHED = 'HEAD --not --remotes=origin'
+
+const showBand = async ($: Engine, clock: ReturnType<typeof setup>) => {
+  await submit($, clock, '見せて')
+  await $.turn.start({ text: '見せて', turnId: 't1' })
+  await complete($, 't1', 'answer')
+  return placeRow($)
+}
+
+describe('クラウドの場所の札', () => {
+  test('ワークツリーでなくても、reflog に残る起点を切った元として出す', async ($, on) => {
+    const clock = setup(on)
+    cloudGit(on, {
+      branch: 'claude/work',
+      heads: ['claude/work', 'release'],
+      remotes: ['release', 'main'],
+      reflog: {
+        'claude/work': ['commit: 直す', 'branch: Created from HEAD'],
+        HEAD: ['commit: 直す', 'checkout: moving from release to claude/work', `checkout: moving from ${sha(1)} to release`],
+      },
+    })
+    expect(await showBand($, clock)).toEqual(['☁️ クラウド', '🌱 release から', '🌿 work'])
+  })
+
+  test('origin のブランチから直に切ったときも、名前だけを出す', async ($, on) => {
+    const clock = setup(on)
+    cloudGit(on, {
+      branch: 'claude/work',
+      heads: ['claude/work'],
+      remotes: ['develop'],
+      reflog: { 'claude/work': ['branch: Created from refs/remotes/origin/develop'] },
+    })
+    expect(await showBand($, clock)).toContain('🌱 develop から')
+  })
+
+  test('reflog で分からなければ、origin にしか無いブランチも含めて分岐点が近いものを選ぶ', async ($, on) => {
+    const clock = setup(on)
+    cloudGit(on, {
+      branch: 'claude/work',
+      heads: ['claude/work'],
+      remotes: ['claude/work', 'main', 'feature'],
+      // コミットから切った reflog は名前にならない
+      reflog: { 'claude/work': ['branch: Created from HEAD'], HEAD: [`checkout: moving from ${sha(1)} to claude/work`] },
+      counts: { 'origin/main..HEAD': 4, 'origin/feature..HEAD': 1 },
+    })
+    const row = await showBand($, clock)
+    expect(row).toContain('🌱 feature から')
+    // 手元に基点ブランチが無くても、origin と比べて未マージを出す
+    expect(row).toContain('⬆️ 未マージ 4')
+  })
+
+  test('よくある名前の基点が無ければ、起点を基点とみなして未マージを数える', async ($, on) => {
+    const clock = setup(on)
+    cloudGit(on, {
+      branch: 'claude/work',
+      heads: ['claude/work', 'trunk'],
+      remotes: ['trunk'],
+      reflog: { 'claude/work': ['branch: Created from trunk'] },
+      counts: { 'origin/trunk..HEAD': 2, [UNPUSHED]: 1 },
+    })
+    expect(await showBand($, clock)).toEqual(['☁️ クラウド', '🌱 trunk から', '🌿 work', '📤 未push 1', '⬆️ 未マージ 2'])
+  })
+
+  test('起点のブランチで直に作業しているときは、切った元を出さない', async ($, on) => {
+    const clock = setup(on)
+    cloudGit(on, { branch: 'main', heads: ['main'], remotes: ['main', 'feature'], counts: { [UNPUSHED]: 1 } })
+    expect(await showBand($, clock)).toEqual(['☁️ クラウド', '🌿 main', '📤 未push 1'])
+  })
+
+  test('ブランチを替えたら、切った元を取り直す', async ($, on) => {
+    const clock = setup(on)
+    const git = cloudGit(on, {
+      branch: 'claude/one',
+      heads: ['claude/one', 'claude/two', 'main', 'feature'],
+      remotes: ['main'],
+      reflog: { 'claude/one': ['branch: Created from main'], 'claude/two': ['branch: Created from feature'] },
+    })
+    expect(await showBand($, clock)).toContain('🌱 main から')
+    git.branch = 'claude/two'
+    expect(await showBand($, clock)).toContain('🌱 feature から')
+  })
+})
+
 describe('作業のコミットとマージ状況', () => {
   test('指示の最中に増えたコミットを、その指示のカードに未マージで出す', async ($, on) => {
     const clock = setup(on)
