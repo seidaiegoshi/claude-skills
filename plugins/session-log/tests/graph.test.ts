@@ -90,14 +90,33 @@ describe('ペインの Git タブ', () => {
     expect(texts).toContain('●│')
     expect(texts).toContain('│●')
     // 件名は札や作者と同じ行に並べない。件名の次の行に札、その次に作者と時刻
-    expect(shown).toMatch(/^機能を足す\n 🌳 feat \n\[origin\/claude\/feat\]\negoshi ・ /m)
+    expect(shown).toMatch(/^機能を足す\n🌳 feat\norigin\/claude\/feat\negoshi ・ /m)
     expect(shown).not.toMatch(/全ブランチの直近/)
-    expect(texts).toContain(' develop ')
-    expect(texts).toContain(' 🌳 feat ')
-    expect(texts).toContain('[origin/claude/feat]')
+    expect(texts).toContain('develop')
+    expect(texts).toContain('🌳 feat')
+    expect(texts).toContain('origin/claude/feat')
     expect(texts).toContain('[🏷 v1]')
     expect(shown).toMatch(/機能を足す/)
   })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    test(`${surface}: ブランチは手元も origin/ もレーンの色で塗った札に、タグは塗らない印にする`, async ($, on) => {
+      setup(on)
+      fakeRepo(on)
+
+      const pane = await mountPane($, surface)
+      await pane.press({ key: 'tab-git' })
+      const boxes = await pane.findAll({ type: 'Box' })
+      await pane.unmount()
+
+      const fillOf = (key: string) => boxes.find(box => box.props.key === key)?.props.backgroundColor
+      expect(fillOf('ref-c4-develop')).toBe('#0EA5E9')
+      expect(fillOf('ref-c2-claude/feat')).toBe('#D946EF')
+      expect(fillOf('ref-c2-origin/claude/feat')).toBe('#D946EF')
+      expect(boxes.some(box => box.props.key === 'ref-c1-v1')).toBe(true)
+      expect(fillOf('ref-c1-v1')).toBeUndefined()
+    })
+  }
 
   test('desktop: レーンを1行ずつの SVG で描き、マージは2本の線で親へ伸ばす', async ($, on) => {
     setup(on)

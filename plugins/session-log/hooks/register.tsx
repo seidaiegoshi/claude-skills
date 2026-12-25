@@ -675,6 +675,8 @@ const TERMINAL_LANES_MAX = 12
 const ROW_H = 44
 const NODE_Y = 11
 const LANE_COLORS = ['#0EA5E9', '#D946EF', '#F59E0B', '#22C55E', '#EF4444', '#8B5CF6', '#14B8A6', '#F97316']
+// 札の塗りに載せる文字の色。白は黄や緑の上で読めないので、どのレーンの色でも読める濃い色にそろえる
+const BADGE_TEXT = '#111111'
 const laneColor = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length] ?? '#8A8780'
 
 // 件名にタブが入っていても切れないよう、件名を最後の項目にして残りをまとめる
@@ -815,19 +817,19 @@ const ago = (seconds: number) =>
       : `${Math.floor(seconds / 86400)}日前`
 
 // copy は押したときにクリップボードへ入れる名前(HEAD -> と tag: を外したもの)
-type RefBadge = { text: string; copy: string; isRemote: boolean; isHead: boolean }
+type RefBadge = { text: string; copy: string; isTag: boolean; isHead: boolean }
 
-// origin/ とタグは枠だけの印に、ワークツリーで開いているブランチは 🌳 を添える
+// ブランチは手元も origin/ も塗りの札に、タグは枠だけの印にする。ワークツリーで開いているブランチは 🌳 を添える
 const refBadges = (refs: string[], worktreeBranches: string[]): RefBadge[] =>
   refs.map(ref => {
     const isHead = ref.startsWith('HEAD -> ')
     const name = ref.replace(/^HEAD -> /, '')
-    const isRemote = name.startsWith('origin/') || name.startsWith('tag: ')
+    const isTag = name.startsWith('tag: ')
     const label = name.replace(/^tag: /, '🏷 ').replace(/^claude\//, '')
     return {
       text: worktreeBranches.includes(name) && !isHead ? `🌳 ${label}` : label,
       copy: name.replace(/^tag: /, ''),
-      isRemote,
+      isTag,
       isHead,
     }
   })
@@ -1456,15 +1458,16 @@ export const register: Register = on => {
                     </Button>
                     <Box flexDirection="row" alignItems="center" gap={1} overflow="hidden">
                       {refBadges(row.commit.refs, worktreeBranches).map(badge => (
-                        <Box key={`ref-${sha}-${badge.copy}`} flexShrink={0}>
+                        // 塗りは文字でなく箱に付け、余白ごと色を敷いて札の形に見せる
+                        <Box
+                          key={`ref-${sha}-${badge.copy}`}
+                          flexShrink={0}
+                          paddingX={badge.isTag ? 0 : 1}
+                          backgroundColor={badge.isTag ? undefined : color}
+                        >
                           <Button key={`ref-${sha}-${badge.copy}`} plain onPress={press => void copyText($, badge.copy, press.surface)}>
-                            <Text
-                              size="footnote"
-                              bold={badge.isHead}
-                              color={badge.isRemote ? color : 'white'}
-                              backgroundColor={badge.isRemote ? undefined : color}
-                            >
-                              {badge.isRemote ? `[${badge.text}]` : ` ${badge.text} `}
+                            <Text size="footnote" bold={badge.isHead} color={badge.isTag ? color : BADGE_TEXT}>
+                              {badge.isTag ? `[${badge.text}]` : badge.text}
                             </Text>
                           </Button>
                         </Box>
