@@ -1,7 +1,7 @@
 {
-  "name": "mitate",
-  "description": "理解を速くする図解・報告の型と、判断を速くする判断書の2スキル",
-  "version": "1.1.0",
+  "name": "visual-report",
+  "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLで開くスキル",
+  "version": "1.0.0",
   "author": {
     "name": "seidaiegoshi",
     "url": "https://github.com/seidaiegoshi"
@@ -11,8 +11,7 @@
   "keywords": [
     "skills",
     "report",
-    "decision-sheet",
-    "visual-explanation",
+    "visual",
     "japanese"
   ]
 }
