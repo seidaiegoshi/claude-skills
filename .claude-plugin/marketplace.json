@@ -5,19 +5,18 @@
     "url": "https://github.com/seidaiegoshi"
   },
   "metadata": {
-    "description": "理解と判断を速くするスキルと、セッションの状況を画面に出す mod",
+    "description": "完了報告を見て分かる形で出すスキルと、セッションの状況を画面に出す mod",
     "version": "1.0.0"
   },
   "plugins": [
     {
-      "name": "mitate",
-      "source": "./plugins/mitate",
-      "description": "理解を速くする図解・報告の型と、判断を速くする判断書の2スキル",
+      "name": "visual-report",
+      "source": "./plugins/visual-report",
+      "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLで開くスキル",
       "category": "productivity",
       "tags": [
         "skills",
         "report",
-        "decision",
         "japanese"
       ]
     },

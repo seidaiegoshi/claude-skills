@@ -4,7 +4,7 @@ Claude Code 用の自作プラグイン置き場。プラグインは 2 つあ�
 
 | プラグイン | 種類 | 何をするか |
 |---|---|---|
-| [`mitate`](#mitate) | スキル 2 本 | **理解と判断を速くする。** 図解・報告の型と、判断書 |
+| [`visual-report`](#visual-report) | スキル 1 本 | **終わった作業が見て分かる。** 完了報告を、めくって分かるスライドのような画面にしてブラウザで開く |
 | [`session-log`](plugins/session-log/README.md) | mod(画面の拡張) | **いま何をしているかを見失わない。** 指示の履歴・git の状態・週の利用枠を、入力欄の上の帯とペインに出す |
 
 ## 導入
@@ -14,7 +14,7 @@ claude plugin marketplace add seidaiegoshi/claude-skills
 ```
 
 ```bash
-claude plugin install mitate@claude-skills
+claude plugin install visual-report@claude-skills
 ```
 
 ```bash
@@ -22,17 +22,17 @@ claude plugin install session-log@claude-skills
 ```
 
 要るほうだけ入れればよい。Claude Code の対話セッションからは `/plugin marketplace add seidaiegoshi/claude-skills` →
-`/plugin install mitate@claude-skills` でも同じ。反映には再起動が要る。
+`/plugin install session-log@claude-skills` でも同じ。反映には再起動が要る。
 
 入ったかどうかは次で分かる。
 
-- `mitate`: スキル一覧に `mitate:handansho` のように `mitate:` 付きで並ぶ
+- `visual-report`: スキル一覧に `visual-report:visual-report` と並ぶ
 - `session-log`: 入力欄の上に帯が出て、`/session-log` でペインが開く
 
 ## 更新
 
 ```bash
-claude plugin update mitate@claude-skills
+claude plugin update visual-report@claude-skills
 ```
 
 ```bash
@@ -44,7 +44,7 @@ claude plugin update session-log@claude-skills
 「already at the latest version」で何もせず終わる**ことがある。そのときは入れ直す。
 
 ```bash
-claude plugin uninstall mitate@claude-skills && claude plugin install mitate@claude-skills
+claude plugin uninstall session-log@claude-skills && claude plugin install session-log@claude-skills
 ```
 
 ### 入れた場所ごとに、更新のされ方が違う
@@ -62,35 +62,18 @@ claude plugin uninstall mitate@claude-skills && claude plugin install mitate@cla
 ターミナルで入れたプラグインは claude.ai のアカウントには入らない。デスクトップアプリでも使うなら、
 claude.ai 側にも登録する。
 
-## mitate
+## visual-report
 
-作業を前に進めるには判断が要る。判断するには、まずその論点を理解している必要がある。
-この 2 本は、Claude が返してくるものをその 2 段階に合わせて整える。中身は Claude に渡す
-Markdown の手順書と、それが使う雛形・スクリプト。
+ファイルを変える作業が終わったとき（判断待ちで止まるときも）に、報告の HTML を 1 ファイル作ってブラウザで開く。
+小さな変更では 2〜3 画面の短い版になる。質問への回答や調査だけの会話では作らない。手順は
+[SKILL.md](plugins/visual-report/skills/visual-report/SKILL.md) に書いてある。
 
-| スキル | 何をするか |
-|---|---|
-| [`visual-explanation`](plugins/mitate/skills/visual-explanation/SKILL.md) | **理解を速くする。** 設計提案・調査結果・変更サマリを説明するとき、図にする / しないの判断、図の型の選び方、完了報告の組み立て方を決める。画面キャプチャの撮影・埋め込みスクリプトを同梱 |
-| [`handansho`](plugins/mitate/skills/handansho/SKILL.md) | **判断を速くする。** 判断が要る論点を「1 論点 = 1 カード」の HTML に並べ、下部の回答バーをコピーして返すだけで決定が確定する判断書を作る。動作に関わる論点はバグ報告と同じく「現状の動作」と各案の「この案での動作」を同じ操作で並べ、見た目が変わる論点は現状と各案の画面を並べる。前提の各行に「違う」を付けて、食い違いも同じ回答で返せる。回答は「Claude に送る」でチャットに貼らずに返せる。画面が絡む論点では、決定済みの方針を先に集め、実物を開いて実測してから書く。WCAG コントラスト計測スクリプトを同梱 |
-
-スキルは互いに独立している。使わないスキルは呼ばれないので、何も起きない。
-
-### 前提
-
-- `handansho` は HTML を Artifact として公開できる環境（Claude Code / claude.ai）を前提にする。画面が絡む論点を扱うときだけブラウザを開く手段が要る（無い環境では前提の行末に「未実測」と書いて進む）
-- `visual-explanation` のキャプチャ機能は Node + Playwright が要る。図解の判断基準そのものは無くても効く
-- `handansho` の「見た目」欄は、キャプチャと拡大表示に `visual-explanation` の `capture.cjs`・`embed.sh`・`lightbox.html` を使う。1本だけ手元に置く場合は、見た目欄を SVG の見本だけで書く
-
-### ~/.claude/skills/ に直接置く場合
-
-プラグインを使わず、スキル 1 本だけ手元に置くこともできる。
-
-```bash
-cp -R plugins/mitate/skills/handansho ~/.claude/skills/
-```
-
-`visual-explanation` のキャプチャ用コマンドは `${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}` を基準にしているので、
-この置き方でもパスは通る。
+- 1 画面に 1 つのことだけを出す。背景と課題・できること・前と後・実際の画面・裏側・確認・知っておいてほしいこと・
+  決めてほしいこと から、要る画面だけを使う
+- 開いたときは止まっていて、←→ でめくる（動きは出ない）。▶ かスペースを押すと、動きつきで自動で進み、最後の画面で止まる
+- ↑↓ で自動再生の速さを変える（0.5〜3 倍。次の報告にも引き継ぐ）
+- 出力先は `~/.cache/visual-reports/`。外部への通信はなく、Artifact としても公開しない。自動では消えない
+- Node が要る。画面の撮影には Playwright も要り、無いときは「撮れなかった」と報告に出る
 
 ## session-log
 
