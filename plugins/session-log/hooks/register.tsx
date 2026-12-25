@@ -214,7 +214,7 @@ const githubUrlOf = (remote: string | null) => {
   return matched ? `https://github.com/${matched[1]}/${matched[2]}` : null
 }
 
-type ChipKind = 'local' | 'cloud' | 'issue' | 'from' | 'worktree' | 'branch' | 'dirty' | 'ahead' | 'merged' | 'pushed' | 'weekly'
+type ChipKind = 'local' | 'cloud' | 'issue' | 'from' | 'worktree' | 'branch' | 'dirty' | 'unpushed' | 'ahead' | 'merged' | 'pushed' | 'weekly'
 // color は種類の決まった色の代わりに使う色(週の利用枠は使った割合に応じて変える)
 type Chip = { kind: ChipKind; text: string; href?: string; color?: string }
 
@@ -228,6 +228,7 @@ const CHIP_STYLE: Record<ChipKind, { color: string; name: string; emoji: string;
   worktree: { color: '#22A055', name: 'ワークツリー', emoji: '🌳', icon: '<path d="M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"/><path d="M3 5a2 2 0 0 0 2 2h3"/><path d="M3 3v13a2 2 0 0 0 2 2h3"/>' },
   branch: { color: '#8A877F', name: 'ブランチ', emoji: '🌿', icon: '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>' },
   dirty: { color: '#D08A10', name: '未コミット', emoji: '✏️', icon: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>' },
+  unpushed: { color: '#D946EF', name: '未push', emoji: '📤', icon: '<path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/>' },
   ahead: { color: '#E0682C', name: '未マージ', emoji: '⬆️', icon: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>' },
   merged: { color: '#22A055', name: 'マージ済み', emoji: '✅', icon: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>' },
   pushed: { color: '#0EA5E9', name: 'push 済み', emoji: '☁️', icon: '<path d="m17 15-5.5 5.5L9 18"/><path d="M5 17.743A7 7 0 1 1 15.71 10h1.79a4.5 4.5 0 0 1 1.5 8.742"/>' },
@@ -320,13 +321,15 @@ const placeChips = (where: Place, isWorked: boolean): Chip[] => {
     issue
       ? { kind: 'issue', text: `#${issue[1]}`, ...(githubUrl ? { href: `${githubUrl}/issues/${issue[1]}` } : {}) }
       : null,
-    where.worktree && where.from ? { kind: 'from', text: `${where.from} から` } : null,
+    where.from ? { kind: 'from', text: `${where.from} から` } : null,
     where.worktree ? { kind: 'worktree', text: 'ワークツリー' } : null,
     where.branch ? { kind: 'branch', text: issue?.[2] ?? branchLabel(where.branch) } : null,
     where.dirty > 0 ? { kind: 'dirty', text: `未コミット ${where.dirty}` } : null,
+    // クラウドのコンテナは消えるので、origin に無いコミットが残っていることを知らせる
+    (where.unpushed ?? 0) > 0 ? { kind: 'unpushed', text: `未push ${where.unpushed}` } : null,
     where.base && where.ahead > 0 ? { kind: 'ahead', text: `未マージ ${where.ahead}` } : null,
     isWorked && where.landed === 'merged' ? { kind: 'merged', text: `${where.base} マージ済み・未push` } : null,
-    isWorked && where.landed === 'pushed' ? { kind: 'pushed', text: 'push 済み' } : null,
+    isWorked && where.landed === 'pushed' ? { kind: 'pushed', text: where.isCloud ? `${where.base} マージ済み` : 'push 済み' } : null,
   ]
   return chips.filter((chip): chip is Chip => chip !== null)
 }
@@ -351,8 +354,19 @@ async function baseBranch($: EngineInterface, root: string) {
   for (const name of ['develop', 'main', 'master']) {
     if (await gitLine($, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], root)) return name
   }
+  // クラウドの clone は origin/HEAD が無く、手元には起点のブランチしか無いことがある
+  for (const name of ['develop', 'main', 'master']) {
+    if (await hasRemoteBranch($, root, name)) return name
+  }
   return null
 }
+
+async function hasRemoteBranch($: EngineInterface, root: string, name: string) {
+  return (await gitLine($, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${name}`], root)) !== null
+}
+
+// クラウドでは CLAUDE_CODE_REMOTE が立つ
+const readIsCloud = async ($: EngineInterface) => (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true'
 
 // ワークツリーは作業の締めで消えるので、判定はメインの作業ツリーで行う
 async function commitState($: EngineInterface, root: string, base: string, sha: string) {
@@ -367,7 +381,8 @@ async function commitState($: EngineInterface, root: string, base: string, sha: 
 // push まで届いたコミットはそれ以上動かないので見直さない
 async function refreshCommits($: EngineInterface) {
   const repo = await $.session.repo()
-  const base = repo ? await baseBranch($, repo.root) : null
+  // よくある名前の基点が無いクラウドでは、起点を基点とみなした場所の値に合わせる
+  const base = repo ? ((await baseBranch($, repo.root)) ?? (await read($, place))?.base ?? null) : null
   if (!repo || !base) return
 
   const list = await read($, entries)
@@ -543,9 +558,31 @@ async function refreshPlace($: EngineInterface) {
   }
 }
 
-// Git は切った元のブランチ名を残さないので、分岐点がいちばん近いブランチを切った元とみなす。
+// クラウドはセッションの頭で起点から作業ブランチを切るので、reflog に起点の名前が残っている。
+// 例: ブランチ側「branch: Created from HEAD」、HEAD 側「checkout: moving from main to claude/xxx」
+async function cutFromReflog($: EngineInterface, root: string, current: string) {
+  const oldest = lines(await gitLine($, ['reflog', 'show', '--format=%gs', current, '--'], root)).at(-1)
+  const created = /^branch: Created from (.+)$/.exec(oldest ?? '')?.[1]
+  if (!created) return null
+  const moved = ` to ${current}`
+  const source =
+    created === 'HEAD'
+      ? lines(await gitLine($, ['reflog', 'show', '--format=%gs', 'HEAD', '--'], root))
+          .findLast(line => line.startsWith('checkout: moving from ') && line.endsWith(moved))
+          ?.slice('checkout: moving from '.length, -moved.length)
+      : created
+  const name = source?.replace(/^refs\/heads\//, '').replace(/^(?:refs\/remotes\/)?origin\//, '')
+  if (!name || name === current) return null
+  // コミットやタグから切ったときはブランチ名ではないので使わない
+  const isBranch =
+    (await gitLine($, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], root)) !== null ||
+    (await hasRemoteBranch($, root, name))
+  return isBranch ? name : null
+}
+
+// reflog で分からなければ、分岐点がいちばん近いブランチを切った元とみなす。
 // 並んだら、ワークツリーを切るときの元になるメインの作業ツリーのブランチ、次にマージ先を選ぶ
-async function cutFromBranch($: EngineInterface, root: string, current: string, base: string | null) {
+async function cutFromBranch($: EngineInterface, root: string, current: string, base: string | null, isCloud: boolean) {
   const mainBranch = await gitLine($, ['branch', '--show-current'], root)
   // 先頭の塊がメインの作業ツリー。ほかのワークツリーの作業ブランチは元にならない
   const others = new Set(
@@ -554,13 +591,21 @@ async function cutFromBranch($: EngineInterface, root: string, current: string, 
       .map(line => line.slice('branch refs/heads/'.length))
       .filter(name => name !== mainBranch),
   )
-  const candidates = lines(await gitLine($, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], root)).filter(
-    name => name !== current && !others.has(name),
-  )
+  const local = lines(await gitLine($, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], root))
+  // クラウドでは手元に無い、または古いままのブランチがあるので、origin 側も候補にする
+  const remote = isCloud
+    ? lines(await gitLine($, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'], root)).filter(
+        ref => ref.startsWith('origin/') && ref !== 'origin/HEAD',
+      )
+    : []
+  const candidates = [
+    ...local.map(ref => ({ ref, name: ref })),
+    ...remote.map(ref => ({ ref, name: ref.slice('origin/'.length) })),
+  ].filter(({ name }) => name !== current && !others.has(name))
   const rank = (name: string) => (name === mainBranch ? 0 : name === base ? 1 : 2)
   let best: { name: string; distance: number } | null = null
-  for (const name of candidates) {
-    const counted = await gitLine($, ['rev-list', '--count', `${name}..HEAD`])
+  for (const { ref, name } of candidates) {
+    const counted = await gitLine($, ['rev-list', '--count', `${ref}..HEAD`])
     if (counted === null) continue
     const distance = Number(counted)
     if (!best || distance < best.distance || (distance === best.distance && rank(name) < rank(best.name))) {
@@ -574,9 +619,28 @@ async function readPlace($: EngineInterface) {
   const repo = await $.session.repo()
   const top = await gitLine($, ['rev-parse', '--show-toplevel'])
   const branch = await gitLine($, ['branch', '--show-current'])
-  const base = repo ? await baseBranch($, repo.root) : null
+  const isCloud = await readIsCloud($)
+  const knownBase = repo ? await baseBranch($, repo.root) : null
+  const worktree = repo && top && top !== repo.root ? basename(top) : null
+  // 切った元はあとでメインの作業ツリーが切り替わると推定が変わるので、初めて見たときの値を使い続ける。
+  // クラウドはワークツリーを使わずに作業ブランチを切るので、ブランチが同じあいだ使い続ける
+  const previous = await read($, place)
+  const isSamePlace = previous?.worktree === worktree && (worktree !== null || previous.branch === branch)
+  const from =
+    !repo || !branch || !(worktree || (isCloud && branch !== knownBase))
+      ? null
+      : isSamePlace && previous?.from
+        ? previous.from
+        : ((isCloud ? await cutFromReflog($, repo.root, branch) : null) ??
+          (await cutFromBranch($, repo.root, branch, knownBase, isCloud)))
+  const base = knownBase ?? (isCloud ? from : null)
   const isWorkBranch = Boolean(base && branch && branch !== base)
-  const ahead = isWorkBranch ? Number(await gitLine($, ['rev-list', '--count', `${base}..HEAD`])) || 0 : 0
+  // クラウドでは PR が GitHub 側でマージされ、手元の基点ブランチは古いままなので origin と比べる
+  const baseRef = isCloud && repo && base && (await hasRemoteBranch($, repo.root, base)) ? `origin/${base}` : base
+  const ahead = isWorkBranch ? Number(await gitLine($, ['rev-list', '--count', `${baseRef}..HEAD`])) || 0 : 0
+  const unpushed = isCloud
+    ? Number(await gitLine($, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin'])) || 0
+    : 0
   // 未マージが無ければ、origin の基点ブランチまで届いたかで push 済みかを分ける
   const landed =
     isWorkBranch && ahead === 0
@@ -584,18 +648,8 @@ async function readPlace($: EngineInterface) {
         ? ('pushed' as const)
         : ('merged' as const)
       : null
-  const worktree = repo && top && top !== repo.root ? basename(top) : null
-  // 切った元はあとでメインの作業ツリーが切り替わると推定が変わるので、初めて見たときの値を使い続ける
-  const previous = await read($, place)
-  const from =
-    !repo || !worktree || !branch
-      ? null
-      : previous?.worktree === worktree && previous.from
-        ? previous.from
-        : await cutFromBranch($, repo.root, branch, base)
   const where: Place = {
-    // クラウドでは CLAUDE_CODE_REMOTE が立つ
-    isCloud: (await $.env.get('CLAUDE_CODE_REMOTE')) === 'true',
+    isCloud,
     repo: repo ? basename(repo.root) : null,
     branch,
     worktree,
@@ -604,6 +658,7 @@ async function readPlace($: EngineInterface) {
     githubUrl: githubUrlOf(repo?.remote ?? null),
     dirty: lines(await gitLine($, ['status', '--porcelain'])).length,
     ahead,
+    unpushed,
     landed,
   }
   await update($, place, () => where)

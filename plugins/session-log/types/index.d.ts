@@ -72,7 +72,7 @@ export type Place = {
   branch: string | null
   // メインの作業ツリーでないときだけ、そのフォルダ名
   worktree: string | null
-  // ワークツリーを切った元のブランチ。メインの作業ツリーや推定できないときは null
+  // 作業ブランチを切った元のブランチ。ワークツリーとクラウドで出す。それ以外や推定できないときは null
   from: string | null
   // マージ先とみなすブランチ(origin/HEAD が指す先)。分からなければ null
   base: string | null
@@ -81,6 +81,8 @@ export type Place = {
   // 未コミットのファイル数と、基点ブランチに無いコミットの数
   dirty: number
   ahead: number
+  // クラウドだけ。origin のどのブランチにも無いコミットの数。前の版で覚えた場所には無い
+  unpushed?: number
   // 未マージが無い作業ブランチで、基点ブランチまで(merged)か origin の基点ブランチまで(pushed)届いたか。
   // 基点ブランチそのものや未マージがあるとき、前の版で覚えた場所では null か無い
   landed?: 'merged' | 'pushed' | null
