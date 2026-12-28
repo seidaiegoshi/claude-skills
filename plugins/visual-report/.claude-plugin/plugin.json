@@ -1,7 +1,7 @@
 {
   "name": "visual-report",
-  "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLで開くスキル",
-  "version": "1.0.0",
+  "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLにし、押して開けるリンクで渡すスキル",
+  "version": "1.1.0",
   "author": {
     "name": "seidaiegoshi",
     "url": "https://github.com/seidaiegoshi"

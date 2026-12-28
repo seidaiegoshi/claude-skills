@@ -12,7 +12,7 @@
     {
       "name": "visual-report",
       "source": "./plugins/visual-report",
-      "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLで開くスキル",
+      "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLにし、押して開けるリンクで渡すスキル",
       "category": "productivity",
       "tags": [
         "skills",
