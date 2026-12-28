@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// 報告の中身（JSON）をひな形に流し込み、画像ごと1つの HTML にしてブラウザで開く。
-// 使い方: node build.cjs <中身.json> [--out-dir <フォルダ>] [--no-open]
+// 報告の中身（JSON）をひな形に流し込み、画像ごと1つの HTML にする。ブラウザは開かず、押して開くリンクを出す。
+// 使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync, spawn } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
+const { spawnSync } = require("node:child_process");
 
 const argv = process.argv.slice(2);
 const src = argv[0];
@@ -14,7 +15,7 @@ const stop = (lines) => {
   console.error([].concat(lines).join("\n"));
   process.exit(1);
 };
-if (!src || src.startsWith("--")) stop("使い方: node build.cjs <中身.json> [--out-dir <フォルダ>] [--no-open]");
+if (!src || src.startsWith("--")) stop("使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]");
 
 const base = path.dirname(path.resolve(src));
 const data = JSON.parse(fs.readFileSync(src, "utf8"));
@@ -167,29 +168,8 @@ async function fit() {
 fit().then((html) => {
   fs.writeFileSync(out, html, { mode: 0o600 });
   console.log(`作成: ${out}（${Math.round(fs.statSync(out).size / 1024)}KB）`);
-  open();
+  // ブラウザは勝手に開かない。開くかどうかは、読み手がリンクを押して決める。
+  // 丸括弧はそのままだと Markdown のリンクが途中で切れる
+  const url = pathToFileURL(out).href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+  console.log(noScreen ? "画面の無い環境です。上のファイルをユーザーに渡してください" : `リンク: [報告を開く](${url})`);
 });
-
-function open() {
-  if (argv.includes("--no-open")) process.exit(0);
-  const [cmd, args] =
-    process.platform === "darwin" ? ["open", [out]] : process.platform === "win32" ? ["explorer.exe", [out]] : ["xdg-open", [out]];
-  const failed = (why) => {
-    console.log(`ブラウザは開けていません（${why}）。上のファイルをユーザーに渡してください`);
-    process.exit(0);
-  };
-  if (noScreen) failed("画面の無い環境");
-  const child = spawn(cmd, args, { detached: true, stdio: "ignore" });
-  child.on("error", (e) => failed(e.message));
-  // Windows の explorer は成功でも 0 以外を返すので、終了コードを見ない
-  child.on("exit", (code) => {
-    if (code && process.platform !== "win32") failed(`${cmd} が ${code} で終了`);
-    console.log("ブラウザで開く指示を出しました");
-    process.exit(0);
-  });
-  setTimeout(() => {
-    child.unref();
-    console.log("ブラウザで開く指示を出しました");
-    process.exit(0);
-  }, 3000);
-}
