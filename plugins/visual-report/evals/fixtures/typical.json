@@ -41,7 +41,7 @@
     {
       "icon": "table",
       "text": "表計算で文字化けしない",
-      "note": "日本語と判別できる印を付けた"
+      "note": "日本語もそのまま読める"
     },
     {
       "icon": "speed",
@@ -51,10 +51,9 @@
   ],
   "flow": [
     {
-      "icon": "screen",
-      "text": "在庫一覧",
-      "note": "ボタン追加",
-      "changed": true
+      "icon": "db",
+      "text": "在庫データ",
+      "note": "読むだけ"
     },
     {
       "icon": "gear",
@@ -63,9 +62,10 @@
       "changed": true
     },
     {
-      "icon": "db",
-      "text": "在庫データ",
-      "note": "読むだけ"
+      "icon": "screen",
+      "text": "在庫一覧",
+      "note": "ボタン追加",
+      "changed": true
     }
   ],
   "checks": {

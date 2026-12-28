@@ -70,3 +70,9 @@ test("見本が、1画面・明暗・文字の大きさの検査に合格する"
   const { status, stdout, stderr } = run("check.cjs");
   assert.equal(status, 0, stdout + stderr);
 });
+test("未コミットの変更があっても、push 済みかどうかは消えない", () => {
+  const { render } = require("../skills/visual-report/references/layout.cjs");
+  const place = { url: null, branch: "b", pushed: true, unpushed: 0, dirty: true };
+  const html = render({ data: MIN, place, now: new Date(), image: String });
+  assert.ok(html.includes("push済み") && html.includes("未コミットの変更あり"));
+});

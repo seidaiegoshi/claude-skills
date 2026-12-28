@@ -69,3 +69,9 @@ test("未コミットの変更が分かる", () => {
   fs.writeFileSync(path.join(cwd, "a"), "a");
   assert.equal(readPlace(cwd).dirty, true);
 });
+test("ブランチを開いていなくても、未コミットの変更が分かる", () => {
+  const { cwd, git } = repo();
+  git("checkout", "-q", "--detach");
+  fs.writeFileSync(path.join(cwd, "a"), "a");
+  assert.deepEqual([readPlace(cwd).branch, readPlace(cwd).dirty], [null, true]);
+});

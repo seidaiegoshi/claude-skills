@@ -11,15 +11,20 @@ function readPlace(cwd) {
   if (git("rev-parse", "--show-toplevel") === null) return null;
   const url = webUrl(git("remote", "get-url", "origin"));
   const branch = git("branch", "--show-current");
-  if (!branch) return { url, branch: null };
+  const dirty = !!git("status", "--porcelain");
+  if (!branch) return { url, branch: null, dirty };
   const refsOf = (name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter((r) => git("rev-parse", "--verify", "--quiet", r) !== null);
   const isPushed = (name) => git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`) !== null;
   const count = (range) => Number(git("rev-list", "--count", range) ?? 0);
-  const here = { url, branch, pushed: isPushed(branch), dirty: !!git("status", "--porcelain") };
-  if (here.pushed) here.unpushed = count(`refs/remotes/origin/${branch}..HEAD`);
+  const here = { url, branch, pushed: isPushed(branch), dirty };
+  const compare = (remote) => Object.assign(here, { pushed: true, unpushed: count(`${remote}..HEAD`), behind: count(`HEAD..${remote}`) });
+  if (here.pushed) compare(`refs/remotes/origin/${branch}`);
   const recorded = fromReflog(git, branch);
   const known = recorded && refsOf(recorded).length ? recorded : null;
   const from = known || nearest(git, branch);
+  // 別の名前や別のリモートへ push していることがある。切った元を指しているだけなら、push 済みとはみなさない
+  const upstream = here.pushed ? null : git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
+  if (upstream && ![from, "main", "master", "develop"].some((x) => x && upstream.endsWith(`/${x}`))) Object.assign(compare(upstream), { elsewhere: true });
   if (!from) return here;
   const start = { ...here, from, fromPushed: isPushed(from), guessed: !known };
   // 手元の控えは古いことがあるので、手元と origin の両方に無いコミットだけを、このブランチの分とみなす

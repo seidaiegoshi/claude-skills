@@ -40,7 +40,7 @@
     {
       "icon": "lock",
       "text": "新しい認証につないだ",
-      "note": "見た目は変えていない"
+      "note": "ログイン画面はそのまま"
     },
     {
       "icon": "db",
@@ -118,7 +118,7 @@
         "recommended": true
       },
       {
-        "label": "再設定を頼む",
+        "label": "パスワード再設定を頼む",
         "effect": "すぐ進むが、会員に手間"
       },
       {
@@ -129,17 +129,17 @@
   },
   "result": {
     "before": {
-      "text": "登録に5つの手順",
+      "text": "2段階認証に5手順",
       "image": "before.png"
     },
     "after": {
-      "text": "3つで終わる",
+      "text": "3手順で終わる",
       "image": "after.png",
       "focus": [
         18,
         8,
         64,
-        48
+        54
       ]
     }
   }

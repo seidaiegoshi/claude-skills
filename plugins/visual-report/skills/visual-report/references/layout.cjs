@@ -80,7 +80,9 @@ function render({ data, place, now, image }) {
     ? `<section class="ng"><h2>残っている問題<b>${ng.length}件</b></h2><ul>${ng
         .map((x) => `<li>${icon("alert")}<div><span class="t" data-must>${ph(x.text)}</span>${note(x.note)}</div></li>`)
         .join("")}</ul></section>`
-    : "";
+    : d || data.next
+      ? '<p class="none">いま分かっている問題はありません</p>'
+      : "";
 
   // ---- 決めること ----
   const restList = `<ul class="rest">${rest.map((x) => `<li>${ph(x)}</li>`).join("")}</ul>`;
@@ -110,19 +112,20 @@ function render({ data, place, now, image }) {
   const near = r?.after?.focus || r?.before?.focus;
   const zoom = (() => {
     const wide = near ? Math.max(near[2] + 12, near[3] + 12, 45) : 100;
-    if (wide > 65) return "";
+    if (wide > 65) return [100, 0];
     const left = Math.min(100 - wide, Math.max(0, near[0] + near[2] / 2 - wide / 2));
-    const top = Math.min(100 - wide, Math.max(0, near[1] + near[3] / 2 - wide / 2));
-    return `width:${(10000 / wide).toFixed(1)}%;transform:translate(-${left.toFixed(1)}%,-${top.toFixed(1)}%)`;
+    return [wide, left];
   })();
+  // 縦の位置は、画像の縦横比が分からないので、枠の高さ（cqh）を基準に CSS で決める
+  const view = `width:${(10000 / zoom[0]).toFixed(1)}%;transform:translate(-${zoom[1].toFixed(1)}%,${near ? `min(0px,max(100cqh - 100%,50cqh - ${(near[1] + near[3] / 2).toFixed(1)}%))` : "0"})`;
   const pics = [r?.before, r?.after].some((v) => v?.image || v?.missing);
-  const beside = pics && [r?.before, r?.after].every((v) => v && size(v.text) <= 12 && (v.image || v.missing));
+  const beside = pics && [r?.before, r?.after].every((v) => v && size(v.text) <= 12 && (v.image || v.missing) && size(v.missing) <= 16);
   const side = (k, name) => {
     const v = r[k];
     if (!v) return "";
     const [x, y, w, h] = list(v.focus).map(Number);
     const pic = v.image
-      ? `<details><summary aria-label="${name}の画面を拡大"><span class="pic"><span style="${zoom}"><img alt="${esc(v.text)}" src="${esc(image(v.image))}">${v.focus ? `<u style="left:${x}%;top:${y}%;width:${Math.min(w, 100 - x)}%;height:${Math.min(h, 100 - y)}%"></u>` : ""}</span></span>${icon("zoom")}</summary></details>`
+      ? `<details name="shot"><summary aria-label="${name}の画面を拡大"><span class="pic"><span style="${view}"><img alt="${esc(v.text)}" src="${esc(image(v.image))}">${v.focus ? `<u style="left:${x}%;top:${y}%;width:${Math.min(w, 100 - x)}%;height:${Math.min(h, 100 - y)}%"></u>` : ""}</span></span>${icon("zoom")}</summary></details>`
       : "";
     return `<figure>${pic || (v.missing ? `<p class="miss">画面なし<span>${ph(v.missing)}</span></p>` : "")}<figcaption><b>${name}</b><span>${ph(v.text)}</span></figcaption></figure>`;
   };
@@ -147,20 +150,21 @@ function render({ data, place, now, image }) {
     const label = esc(v).replace(/([/_-])/g, "$1<wbr>");
     return `<span class="ref">${pushed ? link(`/tree/${String(v).split("/").map(encodeURIComponent).join("/")}`, label) : label}</span>`;
   };
-  const hold = place && [!place.pushed && place.branch && "未push", place.pushed && place.unpushed && `未push ${esc(place.unpushed)}件`, place.dirty && "未コミットの変更あり"].filter(Boolean);
-  const state = place && (hold.length ? hold.map((x) => `<b>${x}</b>`).join("") : place.pushed ? "<span>push済み</span>" : "");
+  const hold = place && [!place.pushed && place.branch && "未push", place.pushed && place.unpushed && `未push ${esc(place.unpushed)}件`, place.behind && `手元が${esc(place.behind)}件古い`, place.dirty && "未コミットの変更あり"].filter(Boolean);
+  const state = place && (place.pushed && !place.unpushed ? "<span>push済み</span>" : "") + hold.map((x) => `<b>${x}</b>`).join("");
   const forked = place?.from && place.from !== place.branch;
   const where = place
     ? `<footer aria-label="ブランチ">${
         forked
           ? `<p class="from"><i></i><span>${ref(place.from, place.fromPushed)} から${place.date ? `${esc(place.date)}に` : ""}分岐${place.guessed ? "（推定）" : ""}</span>${place.ahead ? `<span>${esc(place.ahead)}コミット</span>` : ""}${state}</p>`
           : ""
-      }<p class="tip-of"><i></i>${place.branch ? ref(place.branch, place.pushed) : "ブランチなし（特定のコミットを直接開いている）"}${forked ? "" : state}</p></footer>`
+      }<p class="tip-of"><i></i>${place.branch ? ref(place.branch, place.pushed && !place.elsewhere) : "ブランチなし（特定のコミットを直接開いている）"}${forked ? "" : state}</p></footer>`
     : "";
 
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
   // 判断待ちでなく、量も少ないときは、ゆったり見せる
-  const mode = [tight ? "tight" : "loose", d ? "" : "free", !d && !tight && items.length + flow.length <= 6 ? "airy" : ""].filter(Boolean).join(" ");
+  const amount = [items, flow, ng, ok, yet, notes].reduce((s, v) => s + v.length, steps.length ? 1 : 0);
+  const mode = [tight ? "tight" : "loose", d ? "" : "free", !d && !tight && !r && amount <= 7 ? "airy" : ""].filter(Boolean).join(" ");
   const lower = [proof, memo, where].join("");
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>${esc(`まとめ図｜${data.project}｜${data.title}`)}</title><style>${css}</style></head>

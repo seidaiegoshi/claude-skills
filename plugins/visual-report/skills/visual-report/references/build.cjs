@@ -59,6 +59,12 @@ const items = (v, at, max, { note, icon, keys = [], good = [] } = {}) => {
   });
 };
 
+// 本文と補足が1行に並ぶ欄は、合わせた長さで見る
+const pair = (v, at) => list(v).forEach((x, n) => {
+  const sum = Math.ceil(size(x?.text) + size(x?.note));
+  if (sum > 25) long.push(`- ${at}[${n}]: 本文と補足で${sum}字 → 24字以内`);
+});
+
 // 書き間違えた項目が、黙って図から消えるのを防ぐ
 const only = (v, at, keys) => {
   if (v === undefined || v === null) return;
@@ -88,7 +94,7 @@ if (data.flow !== undefined) {
   items(data.flow, "flow", 6, { icon: true, keys: ["changed"], good: [7.5, 7.5] });
   if (data.changes) need(list(data.flow).some((x) => x?.changed), "flow に、今回変えた所（changed）が1つも無い");
 }
-need(data.pr === undefined || Number.isInteger(data.pr), "pr は番号（整数）");
+need(data.pr == null || Number.isInteger(data.pr), "pr は番号（整数）");
 if (data.purpose) {
   str(data.purpose.problem, "purpose.problem（課題）", 36, 20);
   str(data.purpose.goal, "purpose.goal（目的）", 36, 20);
@@ -107,14 +113,15 @@ if (data.steps !== undefined) {
 const main = data.changes ? "changes" : "findings";
 need(!!data.changes !== !!data.findings, "changes（変えたこと）か findings（調べて分かったこと）の、どちらか1つを書く");
 need(list(data[main]).length >= 1, `${main} が無い（1〜6個）`);
-items(data[main], main, 6, { icon: true, good: [14, 16] });
+items(data[main], main, 6, { icon: true });
+pair(data[main], main);
 const r = data.result;
 if (r) {
   for (const k of ["before", "after"]) {
     const d = r[k] || {};
     str(d.text, `result.${k}.text`, 30, 12);
     need(!(d.image && d.missing), `result.${k} は image と missing（撮れなかった理由）のどちらか1つ`);
-    if (d.missing) str(d.missing, `result.${k}.missing`, 50);
+    if (d.missing) str(d.missing, `result.${k}.missing`, 50, 16);
     if (d.image !== undefined && !text(d.image)) need(false, `result.${k}.image は文字で書く`);
     else if (d.image) {
       need(MIME[path.extname(d.image).toLowerCase()], `result.${k}.image に使えるのは jpg・png・webp`);
@@ -126,8 +133,9 @@ if (r) {
 const c = data.checks || {};
 need(!!data.checks, "checks（残っている問題 ng・確認済み ok・未確認 yet）は省けない。確かめることが無い会話なら {} と書く");
 if (data.changes && !["ok", "ng", "yet"].some((k) => list(c[k]).length)) console.warn("注意: 変えたことがあるのに、確認が1つも書かれていません");
-items(c.ok, "checks.ok", 4, { note: true, good: [11] });
-items(c.ng, "checks.ng", Infinity, { keys: ["at"], good: [20, 20] }); // 失敗は数を理由に省かせない
+items(c.ok, "checks.ok", 4, { note: true, good: data.decision ? [11] : [11, 12] });
+items(c.ng, "checks.ng", Infinity, { keys: ["at"], good: list(c.ng).length > 1 ? [] : [20, 20] }); // 失敗は数を理由に省かせない
+if (list(c.ng).length > 1) pair(c.ng, "checks.ng");
 for (const x of list(c.ng)) need(!x?.at || list(data.flow).some((f) => f?.text === x.at), `checks.ng の at「${x?.at}」は、flow の text に無い`);
 items(c.yet, "checks.yet", 4, { good: [11, 12] });
 need(data.notes === undefined || Array.isArray(data.notes), "notes は配列で書く");
@@ -156,7 +164,7 @@ if (data.decision) {
 if (errors.length) stop(["まとめ図の中身を直してください:", ...errors]);
 // 1画面に収まらないおそれがあるものを知らせる。作るのは止めない（問題を削らせないため）
 const crowd = [["changes", data[main], 4], ["flow", data.flow, 4], ["checks.ng", c.ng, 3], ["notes", data.notes, 1], ["checks.yet", c.yet, 2]].filter(([, v, n]) => list(v).length > n).map(([k, v, n]) => `- ${k}: ${v.length}個（目安は${n}個まで）`);
-if (long.length + crowd.length) console.warn(["注意: スマホの1画面に収まらないかもしれません。問題と判断は削らずに、言葉を短くしてください", ...long, ...crowd].join("\n"));
+if (long.length + crowd.length) console.warn(["注意: スマホの1画面に収まらないかもしれません。問題・未確認・判断は削らずに、(1) 似た変更をまとめる (2) 言い換えだけの補足を消す (3) 言葉を短くする (4) flow を省く、の順に減らしてください", ...long, ...crowd].join("\n"));
 
 // ---- 図を組む ----
 const place = readPlace(repo);

@@ -18,6 +18,8 @@ const PLACE = {
   heavy: long,
   screens: long,
   small: { ...base, branch: "main" },
+  next: { ...base, branch: "feature/42-csv-export", from: "develop", ahead: 4, date: "12/20", dirty: true },
+  tall: { ...base, branch: "feature/bulk-delete", pushed: false, from: "main", ahead: 3, date: "12/24" },
   research: { ...base, branch: "research/88-slow-list", from: "main", guessed: true, dirty: true, ahead: 1, date: "12/20" },
 };
 const image = (p) => `data:image/png;base64,${fs.readFileSync(path.join(from, p)).toString("base64")}`;
