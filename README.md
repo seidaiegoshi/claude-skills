@@ -64,7 +64,7 @@ claude.ai 側にも登録する。
 
 ## visual-report
 
-呼び名は**「まとめ図」**。セッションの内容を、レジュメのような 1 ページの HTML にする。理解を助けるためのもので、
+呼び名は**「まとめ図」**。セッションの内容を、アイコンと図でスマホの 1 画面に凝縮した HTML にする（明るい画面・暗い画面の両方に対応）。理解を助けるためのもので、
 毎回は出さない。性質の違う変更がいくつもある、しくみや画面が変わった、影響の違う選択肢を比べて決めてほしい、といった
 **図があったほうが分かりやすいときだけ**作る。出なかったときは「まとめ図を出して」と言えば、いつでも作る。
 手順は [SKILL.md](plugins/visual-report/skills/visual-report/SKILL.md) に書いてある。
@@ -78,6 +78,8 @@ claude.ai 側にも登録する。
 - 1 系の、めくって見る報告（自動再生つき）は 2.0.0 でなくした
 
 テスト: `node --test plugins/visual-report/tests/*.test.cjs`
+
+見た目を直したときの評価（機械の検査・初見テスト・デザイン審査）は [evals/README.md](plugins/visual-report/evals/README.md)
 
 ## session-log
 

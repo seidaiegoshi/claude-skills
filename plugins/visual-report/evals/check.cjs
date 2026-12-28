@@ -2,7 +2,7 @@
 // まとめ図の機械検査。1枚で完結するか、読めるかを測り、だめなら終了コード1で終わる。
 //   node evals/check.cjs <html か、html の入ったフォルダ>... [--shots <画像の保存先>]
 // 合格の基準（高さは中身の下端。題材の名前が small・typical・research なら「ふつう」、それ以外は「重い」）
-const LIMIT = { phone: { normal: 760, heavy: 844 }, pc: { normal: 640, heavy: 700 }, font: 12, contrast: 4.5, large: 3 };
+const LIMIT = { phone: { normal: 760, heavy: 844 }, pc: { normal: 640, heavy: 700 }, font: 12, gap: 12, contrast: 4.5, large: 3 };
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
@@ -58,6 +58,33 @@ function measure(limit) {
       const b = e.getBoundingClientRect();
       if (r.right > b.right + 1.5 || r.bottom > b.bottom + 1.5) bad.push(`切れている「${s.slice(0, 14)}」`);
     }
+  }
+  // 大きな文の最後の行に、1〜2文字だけ取り残されていないか
+  for (const el of document.querySelectorAll("h1, .q")) {
+    const range = document.createRange();
+    const rows = new Map();
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = texts.nextNode()); )
+      for (let i = 0; i < n.length; i++) {
+        range.setStart(n, i);
+        range.setEnd(n, i + 1);
+        const y = Math.round(range.getBoundingClientRect().top);
+        rows.set(y, (rows.get(y) || "") + n.data[i]);
+      }
+    const last = [...rows.values()].at(-1);
+    if (rows.size > 1 && [...last].length <= 2) bad.push(`最後の行に「${last}」だけ残っている`);
+  }
+  // 隣り合う列の文字が近すぎて、続きに見えないか
+  const edges = (el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return [...r.getClientRects()].filter((x) => x.width > 1);
+  };
+  for (const box of document.querySelectorAll(".both")) {
+    const [a, b] = [box.querySelectorAll(".ok .t, .ok .n, .ok .more"), box.querySelectorAll(".yet h2, .yet li")].map((v) => [...v].flatMap(edges));
+    if (!a.length || !b.length) continue;
+    const gap = Math.min(...b.map((x) => x.left)) - Math.max(...a.map((x) => x.right));
+    if (gap < limit.gap) bad.push(`左右の列が近い ${gap.toFixed(0)}px`);
   }
   if (document.documentElement.scrollWidth > innerWidth) bad.push("横スクロールが出る");
   const shown = [...document.querySelectorAll("[data-must]")].filter((e) => !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).map((e) => e.textContent.slice(0, 14));

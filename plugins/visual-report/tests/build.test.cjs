@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 const BUILD = path.join(__dirname, "../skills/visual-report/references/build.cjs");
-const MIN = { project: "p", title: "t", issue: null, changes: [{ text: "c" }], checks: { ok: [{ text: "o", note: "n" }] }, done: "d" };
+const MIN = { project: "p", title: "t", issue: null, changes: [{ icon: "file", text: "c" }], checks: { ok: [{ text: "o", note: "n" }] }, done: "d" };
 
 function build(more, args = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vr-build-"));
@@ -21,7 +21,7 @@ const ng = (n) => ({ checks: { ng: Array.from({ length: n }, (_, i) => ({ text: 
 test("最小の中身で作れる。無い欄の見出しは出ない", () => {
   const { code, html } = build({});
   assert.equal(code, 0);
-  for (const x of ["残っている問題", "決めてほしいこと", "まだ確かめていないこと", "しくみ", "目的"]) assert.ok(!html.includes(`${x}<`), x);
+  for (const x of ["残っている問題<", "決めてほしいこと<", "まだ確かめていない<", "目的<", 'class="flow']) assert.ok(!html.includes(x), x);
 });
 test("中身を HTML として解釈させない", () => {
   const { html } = build({ title: '<img src=x onerror="a">' });
@@ -29,10 +29,10 @@ test("中身を HTML として解釈させない", () => {
 });
 test("問題は何件あっても全部出る", () => {
   const { html } = build(ng(12));
-  for (let i = 0; i < 12; i++) assert.ok(html.includes(`問題その${i}<`));
+  for (let i = 0; i < 12; i++) assert.ok(html.replaceAll("<wbr>", "").includes(`問題その${i}<`));
 });
 test("調べただけなら「分かったこと」、確認が無い会話でも作れる", () => {
-  const { code, html } = build({ changes: undefined, findings: [{ text: "x" }], checks: {} });
+  const { code, html } = build({ changes: undefined, findings: [{ icon: "db", text: "x" }], checks: {} });
   assert.equal(code, 0);
   assert.ok(html.includes("<h2>分かったこと") && !html.includes("<h2>変えたこと"));
 });
@@ -50,4 +50,23 @@ test("壊れた中身は、直す場所を伝えて止まる", () => {
     assert.equal(code, 1);
     assert.ok(err.trim());
   }
+});
+test("1画面に収まらないおそれがあれば、作ったうえで知らせる", () => {
+  const { code, err } = build({ title: "あ".repeat(30) });
+  assert.equal(code, 0);
+  assert.match(err, /title.*: 30字 → 24字以内/);
+  assert.doesNotMatch(build({}).err, /収まらない/);
+});
+test("アイコンの名前と、問題の場所の書き間違いで止まる", () => {
+  assert.equal(build({ changes: [{ text: "c" }] }).code, 1);
+  assert.equal(build({ changes: [{ icon: "constructor", text: "c" }] }).code, 1);
+  assert.equal(build({ checks: { ng: [{ text: "x", at: "無い場所" }] }, done: undefined, next: "n" }).code, 1);
+});
+test("見本が、1画面・明暗・文字の大きさの検査に合格する", (t) => {
+  if (spawnSync("node", ["-e", 'require("playwright")'], { cwd: __dirname }).status !== 0) return t.skip("Playwright が無い");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vr-evals-"));
+  const run = (f) => spawnSync("node", [path.join(__dirname, "../evals", f), dir], { encoding: "utf8" });
+  assert.equal(run("render.cjs").status, 0);
+  const { status, stdout, stderr } = run("check.cjs");
+  assert.equal(status, 0, stdout + stderr);
 });
