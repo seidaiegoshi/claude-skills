@@ -1,175 +1,181 @@
 #!/usr/bin/env node
-// 報告の中身（JSON）をひな形に流し込み、画像ごと1つの HTML にする。ブラウザは開かず、押して開くリンクを出す。
+// 中身（JSON）から、セッションの「まとめ図」を1枚の PNG にする。
 // 使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { spawnSync } = require("node:child_process");
+const { shoot } = require("./browser.cjs");
 
 const argv = process.argv.slice(2);
 const src = argv[0];
 const i = argv.indexOf("--out-dir");
-const outDir = path.resolve(i === -1 ? path.join(os.homedir(), ".cache", "visual-reports") : argv[i + 1] || "");
 const stop = (lines) => {
   console.error([].concat(lines).join("\n"));
   process.exit(1);
 };
-if (!src || src.startsWith("--")) stop("使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]");
-
+if (!src || src.startsWith("--") || (i !== -1 && !argv[i + 1])) stop("使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]");
+const outDir = path.resolve(i === -1 ? path.join(os.homedir(), ".cache", "visual-reports") : argv[i + 1]);
 const base = path.dirname(path.resolve(src));
-const data = JSON.parse(fs.readFileSync(src, "utf8"));
-const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+let data;
+try {
+  data = JSON.parse(fs.readFileSync(src, "utf8"));
+} catch (e) {
+  stop(`中身の JSON を読めません: ${e.message}`);
+}
 
+// ---- 中身の確認 ----
+const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+const ICONS = {
+  file: '<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h4M9 12h6M9 16h6"/>',
+  screen: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/>',
+  db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/>',
+  user: '<circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  gear: '<circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2 19 19M19 5l-2.8 2.8M7.8 16.2 5 19"/>',
+  check: '<path d="m4 12.5 5.5 5.5L20 6.5"/>',
+  arrow: '<path d="M3 12h17M13 5l7 7-7 7"/>',
+};
 const errors = [];
 const need = (ok, msg) => ok || errors.push(`- ${msg}`);
 const text = (v) => typeof v === "string" && v.trim() !== "";
-const pcts = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && x >= 0 && x <= 100);
-const image = (v, at) => {
-  if (!text(v)) return need(false, `${at}: image が無い`);
-  need(MIME[path.extname(v).toLowerCase()], `${at}: 使える画像は jpg・png・webp（${v}）`);
-  need(fs.existsSync(path.resolve(base, v)), `${at}: 画像が見つからない（${v}）`);
-};
 const list = (v) => (Array.isArray(v) ? v : []);
-
-const CHECK = {
-  background(s, at) {
-    need(text(s.problem?.text), `${at}: problem.text（困っていたこと）が無い`);
-    need(text(s.goal?.text), `${at}: goal.text（目指したこと）が無い`);
-    if (s.situation) need(text(s.situation.text), `${at}: situation.text が無い`);
-  },
-  notes(s, at) {
-    const n = list(s.items);
-    need(n.length >= 1 && n.length <= 6 && n.every((x) => text(x.text)), `${at}: items は text のある1〜6個（多ければ画面を分ける）`);
-  },
-  can(s, at) {
-    need(text(s.action), `${at}: action が無い`);
-    need(text(s.result?.label), `${at}: result.label が無い`);
-  },
-  compare(s, at) {
-    for (const k of ["before", "after"]) {
-      const d = s[k] || {};
-      need(text(d.text), `${at}: ${k}.text が無い`);
-      const kinds = ["image", "steps", "missing"].filter((x) => d[x]);
-      need(kinds.length === 1, `${at}: ${k} は image・steps・missing（撮れなかった理由）のどれか1つ`);
-      if (d.image) image(d.image, `${at} ${k}`);
-      if (d.steps) need(list(d.steps).length >= 1 && list(d.steps).length <= 5 && list(d.steps).every(text), `${at}: ${k}.steps は1〜5個の文`);
-      if (d.focus) need(pcts(d.focus, 4), `${at}: ${k}.focus は [左, 上, 幅, 高さ] の%`);
-    }
-  },
-  demo(s, at) {
-    need(list(s.frames).length >= 1 && list(s.frames).length <= 4, `${at}: frames は1〜4枚`);
-    list(s.frames).forEach((f, n) => {
-      need(text(f.text), `${at}: ${n + 1}枚目の text が無い`);
-      image(f.image, `${at} ${n + 1}枚目`);
-      if (f.click) need(pcts(f.click, 2), `${at}: ${n + 1}枚目の click は [横, 縦] の%`);
-    });
-  },
-  flow(s, at) {
-    need(list(s.nodes).length >= 2 && list(s.nodes).length <= 4, `${at}: nodes は2〜4個`);
-    need(list(s.nodes).every((n) => text(n.label)), `${at}: nodes の label が無い`);
-    need(list(s.nodes).some((n) => n.changed), `${at}: 今回変えた場所（changed）が1つも無い`);
-  },
-  checks(s, at) {
-    const all = ["ok", "ng", "yet"].flatMap((k) => list(s[k]));
-    need(all.length > 0 && all.every((x) => text(x.text)), `${at}: ok・ng・yet に text のある項目が要る`);
-    need(list(s.ok).every((x) => text(x.note)), `${at}: ok の各項目には、何を実行して何を見たかを note に書く`);
-  },
-  decision(s, at) {
-    const o = list(s.options);
-    need(o.length === 2 || o.length === 3, `${at}: options は2〜3個`);
-    need(o.every((x) => text(x.label) && text(x.effect)), `${at}: options には label と effect が要る`);
-    need(o.filter((x) => x.recommended).length === 1, `${at}: recommended は1つだけ`);
-    need(s.rest === undefined || (Number.isInteger(s.rest) && s.rest >= 0), `${at}: rest は件数（整数）`);
-  },
-  done() {},
+const str = (v, at, max) => {
+  if (!text(v)) return need(false, `${at} が無い`);
+  need([...v].length <= max, `${at} が長い（${[...v].length}字。${max}字以内に）`);
+};
+const items = (v, at, max, noteNeeded) => {
+  need(v === undefined || Array.isArray(v), `${at} は配列で書く`);
+  need(list(v).length <= max, `${at} は${max}個まで（似たものは1つにまとめる）`);
+  list(v).forEach((x, n) => {
+    str(x?.text, `${at}[${n}].text`, 40);
+    if (noteNeeded || x?.note !== undefined) str(x?.note, `${at}[${n}].note${noteNeeded ? "（何を実行して何を見たか）" : ""}`, 60);
+  });
 };
 
-need(text(data.project), "project（どの作業場所の報告か）が無い");
-need(text(data.title), "title（何の作業か）が無い");
-const scenes = list(data.scenes);
-need(scenes.length > 0, "scenes が無い");
-scenes.forEach((s, n) => {
-  const at = `${n + 1}画面目 ${s.type}`;
-  need(text(s.title), `${at}: title（結論の1文）が無い`);
-  if (!Object.hasOwn(CHECK, s.type)) return need(false, `${at}: type は ${Object.keys(CHECK).join("・")} のどれか`);
-  CHECK[s.type](s, at);
-  if (n < scenes.length - 1) need(s.type !== "decision" && s.type !== "done", `${at}: decision と done は最後の1画面だけ`);
-});
-need(["decision", "done"].includes(scenes.at(-1)?.type), "最後の画面は decision か done");
-need(scenes.some((s) => s.type === "checks"), "checks（確認済み・未確認）は省けない");
-if (errors.length) stop(["報告の中身を直してください:", ...errors]);
+str(data.project, "project（どの作業場所か）", 30);
+str(data.title, "title（いまどうなったかの1文）", 45);
+if (data.purpose) {
+  str(data.purpose.problem, "purpose.problem（困っていたこと）", 50);
+  str(data.purpose.goal, "purpose.goal（目指すこと）", 50);
+}
+if (data.steps !== undefined) {
+  const s = list(data.steps);
+  need(s.length >= 2 && s.length <= 6, "steps は2〜6個（多ければ古いものをまとめる）");
+  s.forEach((x, n) => {
+    str(x?.text, `steps[${n}].text`, 16);
+    need(["done", "now", "todo"].includes(x?.state), `steps[${n}].state は done・now・todo のどれか`);
+  });
+  need(s.filter((x) => x?.state === "now").length <= 1, "steps の now は1つまで");
+  const order = s.map((x) => ["done", "now", "todo"].indexOf(x?.state));
+  need(order.every((x, n) => !n || x >= order[n - 1]), "steps は done → now → todo の順に並べる");
+}
+const r = data.result || {};
+need(!!r.points !== !!(r.before || r.after), "result は points か、before と after の組の、どちらか1つ");
+if (r.points) {
+  need(list(r.points).length >= 1, "result.points は1〜4個");
+  items(r.points, "result.points", 4);
+  list(r.points).forEach((x, n) => need(Object.hasOwn(ICONS, x?.icon || "check"), `result.points[${n}].icon は ${Object.keys(ICONS).join("・")} のどれか`));
+} else {
+  for (const k of ["before", "after"]) {
+    const d = r[k] || {};
+    str(d.text, `result.${k}.text`, 50);
+    need(!(d.image && d.missing), `result.${k} は image と missing（撮れなかった理由）のどちらか1つ`);
+    if (d.missing) str(d.missing, `result.${k}.missing`, 50);
+    if (d.image) {
+      need(MIME[path.extname(d.image).toLowerCase()], `result.${k}.image に使えるのは jpg・png・webp`);
+      need(fs.existsSync(path.resolve(base, d.image)), `result.${k}.image が見つからない（${d.image}）`);
+    }
+    if (d.focus) need(d.focus.length === 4 && d.focus.every((x) => typeof x === "number"), `result.${k}.focus は [左, 上, 幅, 高さ] の%`);
+  }
+}
+const c = data.checks || {};
+need(["ok", "ng", "yet"].some((k) => list(c[k]).length), "checks（確認済み ok・失敗と注意 ng・未確認 yet）は省けない");
+items(c.ok, "checks.ok", 4, true);
+items(c.ng, "checks.ng", Infinity); // 失敗は数を理由に省かせない
+items(c.yet, "checks.yet", 4);
+need(list(data.notes).length <= 3, "notes は3個まで");
+list(data.notes).forEach((x, n) => str(x, `notes[${n}]`, 60));
+need(!!data.decision !== !!data.done, "最後は decision（決めてほしいこと）か done（対応不要の一言）の、どちらか1つ");
+if (data.done) str(data.done, "done", 50);
+if (data.decision) {
+  const d = data.decision;
+  str(d.question, "decision.question", 50);
+  const o = list(d.options);
+  need(o.length === 2 || o.length === 3, "decision.options は2〜3個");
+  o.forEach((x, n) => {
+    str(x?.label, `decision.options[${n}].label`, 24);
+    str(x?.effect, `decision.options[${n}].effect（選ぶとどうなるか）`, 50);
+  });
+  need(o.filter((x) => x?.recommended).length === 1, "decision.options の recommended は1つだけ");
+  need(d.rest === undefined || (Number.isInteger(d.rest) && d.rest >= 0), "decision.rest は件数（整数）");
+}
+if (errors.length) stop(["まとめ図の中身を直してください:", ...errors]);
+if (list(c.ng).length && data.done) console.warn("注意: 失敗・注意があるのに「対応不要」で終わっています。本当に不要か確かめてください");
 
-const hasNg = scenes.some((s) => list(s.ng).length);
-if (hasNg && scenes.at(-1).type === "done") console.warn("注意: 失敗・注意があるのに「対応不要」で終わっています。本当に不要か確かめてください");
+// ---- 図を組む ----
+const esc = (v) => String(v).replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x]);
+const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
+const small = (v) => (v ? `<small>${esc(v)}</small>` : "");
+const block = (title, inner) => `<section><h2>${title}</h2>${inner}</section>`;
+const side = (k, name) => {
+  const d = r[k];
+  const img = d.image && `data:${MIME[path.extname(d.image).toLowerCase()]};base64,${fs.readFileSync(path.resolve(base, d.image)).toString("base64")}`;
+  const [x, y, w, h] = d.focus || [];
+  const box = d.focus ? `<u style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></u>` : "";
+  return `<div class="side ${k}"><em>${name}</em><p>${esc(d.text)}</p>${img ? `<div class="shot"><img src="${img}">${box}</div>` : ""}${d.missing ? small(`画面は撮れず: ${d.missing}`) : ""}</div>`;
+};
+const check = (k, name) =>
+  list(c[k]).length
+    ? `<section class="${k}"><h3><b>${c[k].length}</b>${name}</h3><ul>${c[k].map((x) => `<li>${esc(x.text)}${small(x.note)}</li>`).join("")}</ul></section>`
+    : "";
+const now = new Date();
+const two = (n) => String(n).padStart(2, "0");
+const parts = [
+  `<header><p><b>${esc(data.project)}</b><span>${now.getMonth() + 1}/${now.getDate()} ${two(now.getHours())}:${two(now.getMinutes())} 時点</span></p><h1>${esc(data.title)}</h1></header>`,
+  data.purpose &&
+    block("このセッションの目的", `<div class="why"><div><small>困っていたこと</small>${esc(data.purpose.problem)}</div>${icon("arrow")}<div><small>目指すこと</small>${esc(data.purpose.goal)}</div></div>`),
+  data.steps &&
+    block("ここまでの流れ", `<ol class="steps">${data.steps.map((x, n) => `<li class="${x.state}"><i>${x.state === "done" ? icon("check") : n + 1}</i>${esc(x.text)}</li>`).join("")}</ol>`),
+  block(
+    "今回の結果",
+    r.points
+      ? `<div class="points${r.points.length === 1 ? " one" : ""}">${r.points.map((x) => `<div>${icon(x.icon || "check")}<p>${esc(x.text)}${small(x.note)}</p></div>`).join("")}</div>`
+      : `<div class="cmp">${side("before", "前")}${icon("arrow")}${side("after", "後")}</div>`,
+  ),
+  block("確認の状況", `<div class="checks${list(c.ng).length > 2 ? " many" : ""}">${check("ng", "失敗・注意")}${check("ok", "確認済み")}${check("yet", "未確認")}</div>`),
+  list(data.notes).length && block("知っておいてほしいこと", `<ul class="notes">${data.notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`),
+  data.decision
+    ? `<section class="end"><h2>決めてほしいこと</h2><p>${esc(data.decision.question)}</p><div class="opts">${data.decision.options
+        .map((x) => `<div${x.recommended ? ' class="rec"' : ""}>${x.recommended ? "<em>おすすめ</em>" : ""}<b>${esc(x.label)}</b>${esc(x.effect)}</div>`)
+        .join("")}</div>${data.decision.rest ? small(`ほかに ${data.decision.rest} 件。返事のあとに1つずつ聞きます`) : ""}</section>`
+    : `<section class="end done"><h2>あなたの対応は不要です</h2><p>${esc(data.done)}</p></section>`,
+];
+const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><style>${css}</style><body><main>${parts.filter(Boolean).join("")}</main></body></html>`;
 
-// 報告には画面の写しが入る。うっかりコミットされる場所には置かない
+// ---- 保存 ----
+// 画面の写しが入ることがある。うっかりコミットされる場所には置かない
 let near = outDir;
 while (!fs.existsSync(near)) near = path.dirname(near);
 const git = (...a) => spawnSync("git", ["-C", near, ...a], { encoding: "utf8" });
-const now = new Date();
-const two = (n) => String(n).padStart(2, "0");
 const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
-const name = `${stamp}-${data.project}-${data.title}`.replace(/[\\/:*?"<>|\s\u0000-\u001f]+/g, "_").slice(0, 70);
-const out = path.join(outDir, `${name}.html`);
+const name = [...`${stamp}-${data.project}-${data.title}`.replace(/[\\/:*?"<>|\s\u0000-\u001f]+/g, "_")].slice(0, 60).join("");
+const out = path.join(outDir, `${name}.png`);
 if (git("rev-parse", "--is-inside-work-tree").stdout?.trim() === "true" && git("check-ignore", "-q", out).status !== 0)
   stop(`出力先が git の管理対象に入っています: ${outDir}\n--out-dir で別の場所を指定してください`);
 
-fs.mkdirSync(outDir, { recursive: true });
-// 同じ画像は1回だけ埋め込み、各画面からは番号で指す
-const files = [];
-const refer = (v) => {
-  const file = path.resolve(base, v);
-  if (!files.includes(file)) files.push(file);
-  return files.indexOf(file);
-};
-const body = JSON.parse(JSON.stringify(data, (k, v) => (k === "image" && v ? refer(v) : v)));
-const template = fs.readFileSync(path.join(__dirname, "template.html"), "utf8");
-// Claude アプリの表示画面は重い HTML を開けない（約710KBは開けて、約1MBは開けなかった）。
-// 自分のブラウザで開くときは制限が無いので、縮めるのはブラウザを開けない環境だけ
-const LIMIT = 700 * 1000;
-const noScreen = process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
-const render = (images) => {
-  body.images = images.map((x) => `data:${x.type};base64,${x.bytes.toString("base64")}`);
-  return template.replace("/*REPORT*/", () => JSON.stringify(body).replace(/</g, "\\u003c"));
-};
-
-// 重すぎるときは、収まるまで画像を段階的に縮める（元の画像から作り直すので、劣化は重ならない）
-async function fit() {
-  const originals = files.map((f) => ({ type: MIME[path.extname(f).toLowerCase()], bytes: fs.readFileSync(f) }));
-  let html = render(originals);
-  if (!noScreen || Buffer.byteLength(html) <= LIMIT) return html;
-  let browser;
-  try {
-    const { loadPlaywright, toWebp } = require("./capture.cjs");
-    browser = await loadPlaywright().chromium.launch();
-    const context = await browser.newContext();
-    for (const [width, quality] of [[1600, 0.8], [1280, 0.7], [1000, 0.6], [800, 0.5]]) {
-      const images = [];
-      for (const x of originals) {
-        const bytes = await toWebp(context, x.bytes, { type: x.type, width, quality });
-        images.push(bytes.length < x.bytes.length ? { type: "image/webp", bytes } : x);
-      }
-      html = render(images);
-      if (Buffer.byteLength(html) <= LIMIT) {
-        console.log(`画像を幅${width}に縮めて 700KB 以内に収めました`);
-        return html;
-      }
-    }
-  } catch (e) {
-    console.warn(`画像を縮められませんでした（${e.message}）`);
-  } finally {
-    await browser?.close();
-  }
-  console.warn("注意: 700KB を超えています。アプリの表示画面では開けないことがあります。画像を減らすか、報告を2つに分けてください");
-  return html;
-}
-
-fit().then((html) => {
-  fs.writeFileSync(out, html, { mode: 0o600 });
-  console.log(`作成: ${out}（${Math.round(fs.statSync(out).size / 1024)}KB）`);
-  // ブラウザは勝手に開かない。開くかどうかは、読み手がリンクを押して決める。
-  // 丸括弧はそのままだと Markdown のリンクが途中で切れる
-  const url = pathToFileURL(out).href.replace(/\(/g, "%28").replace(/\)/g, "%29");
-  console.log(noScreen ? "画面の無い環境です。上のファイルをユーザーに渡してください" : `リンク: [報告を開く](${url})`);
-});
+shoot(html, 1080).then(
+  ({ png, height }) => {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(out, png, { mode: 0o600 });
+    if (height > 2200) console.warn(`注意: 縦に長く（${height}）、縮むと読みにくくなります。文を短くするか、済んだことをまとめてください。失敗は省かないこと`);
+    // この行は hooks/remind.cjs が「作った」の目印にしている
+    console.log(`まとめ図を作成: ${out}（${Math.round(png.length / 1024)}KB）`);
+    // 丸括弧はそのままだと Markdown のリンクが途中で切れる
+    console.log(`リンク: [まとめ図を開く](${pathToFileURL(out).href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`);
+  },
+  (e) => stop(`まとめ図を作れませんでした: ${e.message}`),
+);

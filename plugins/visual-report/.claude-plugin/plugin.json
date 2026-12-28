@@ -1,7 +1,7 @@
 {
   "name": "visual-report",
-  "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLにし、押して開けるリンクで渡すスキル",
-  "version": "1.1.0",
+  "description": "作業の完了報告「まとめ図」を作るスキル。セッションの目的・流れ・結果・確認状況・決めてほしいことを1枚の画像にする。作り忘れはフックが防ぐ",
+  "version": "2.0.0",
   "author": {
     "name": "seidaiegoshi",
     "url": "https://github.com/seidaiegoshi"
@@ -11,7 +11,7 @@
   "keywords": [
     "skills",
     "report",
-    "visual",
+    "infographic",
     "japanese"
   ]
 }

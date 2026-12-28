@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// 報告に載せる本物の画面を WebP（軽い画像形式）で保存する。引数は書いた順に実行する。
+// まとめ図に載せる本物の画面を WebP（軽い画像形式）で保存する。引数は書いた順に実行する。
 //
 //   node capture.cjs --base http://localhost:3000 --out-dir <フォルダ> [--storage-state auth.json] [--width 1280] \
 //     --goto /invoices/14 --show '#pdf' --shot after --click '#pdf' --wait '.toast' --shot saved
 //
 //   --goto <パス>        開く
-//   --show <セレクタ>    見える位置まで動かし、報告の click と focus に書く位置（%）を出す
+//   --show <セレクタ>    見える位置まで動かし、まとめ図の focus に書く範囲（%）を出す
 //   --click <セレクタ>   押す
 //   --fill <セレクタ> <文字>   入力する
 //   --wait <セレクタ>    出るまで待つ
@@ -14,7 +14,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// build.cjs からも使う
 function loadPlaywright() {
   const cwd = process.cwd();
   const paths = [cwd, path.join(cwd, "e2e"), path.join(cwd, "..", "e2e")];
@@ -28,7 +27,7 @@ function loadPlaywright() {
   throw new Error(`playwright が見つからない。探した場所: ${paths.join(", ")}`);
 }
 
-// 報告が重いと、アプリの表示画面で開けない。文字が読める範囲で縮めて WebP にする
+// 文字が読める範囲で縮めて WebP にする
 async function toWebp(context, bytes, { type = "image/png", width = 1600, quality = 0.8 } = {}) {
   const page = await context.newPage();
   try {
@@ -51,8 +50,7 @@ async function toWebp(context, bytes, { type = "image/png", width = 1600, qualit
   }
 }
 
-module.exports = { loadPlaywright, toWebp };
-if (require.main === module) main();
+main();
 
 function main() {
   const SETTING = ["base", "out-dir", "storage-state", "width", "height"];
@@ -75,7 +73,6 @@ function main() {
     const outDir = set["out-dir"];
     if (!outDir) throw new Error("--out-dir（プロジェクトの外のフォルダ）を渡す");
     fs.mkdirSync(outDir, { recursive: true });
-    // 報告の画面枠が 16:9 なので、同じ比率で撮る
     const width = Number(set.width || 1280);
     const height = Number(set.height || Math.round((width * 9) / 16));
     const browser = await loadPlaywright().chromium.launch();
@@ -102,7 +99,7 @@ function main() {
           const r = await el().boundingBox();
           const x = (v) => Math.round((v / width) * 1000) / 10;
           const y = (v) => Math.round((v / height) * 1000) / 10;
-          console.log(`${a}\t"click":[${x(r.x + r.width / 2)},${y(r.y + r.height / 2)}]\t"focus":[${x(r.x - 6)},${y(r.y - 6)},${x(r.width + 12)},${y(r.height + 12)}]`);
+          console.log(`${a}\t"focus":[${x(r.x - 6)},${y(r.y - 6)},${x(r.width + 12)},${y(r.height + 12)}]`);
         }
         if (kind === "shot") {
           await page.waitForTimeout(600); // 表示の動きが落ち着くのを待つ

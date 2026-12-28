@@ -5,14 +5,14 @@
     "url": "https://github.com/seidaiegoshi"
   },
   "metadata": {
-    "description": "完了報告を見て分かる形で出すスキルと、セッションの状況を画面に出す mod",
+    "description": "セッションの内容を1枚の「まとめ図」で報告するスキルと、セッションの状況を画面に出す mod",
     "version": "1.0.0"
   },
   "plugins": [
     {
       "name": "visual-report",
       "source": "./plugins/visual-report",
-      "description": "作業の完了報告を、背景から決めてほしいことまで、めくって分かるスライドのようなHTMLにし、押して開けるリンクで渡すスキル",
+      "description": "作業の完了報告「まとめ図」を作るスキル。セッションの目的・流れ・結果・確認状況・決めてほしいことを1枚の画像にする。作り忘れはフックが防ぐ",
       "category": "productivity",
       "tags": [
         "skills",
