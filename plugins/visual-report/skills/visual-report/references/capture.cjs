@@ -28,7 +28,7 @@ function loadPlaywright() {
 }
 
 // 文字が読める範囲で縮めて WebP にする
-async function toWebp(context, bytes, { type = "image/png", width = 1600, quality = 0.8 } = {}) {
+async function toWebp(context, bytes, { type = "image/png", width = 1280, quality = 0.75 } = {}) {
   const page = await context.newPage();
   try {
     const url = await page.evaluate(async ([src, width, quality]) => {
@@ -97,9 +97,12 @@ function main() {
         if (kind === "show") {
           await el().scrollIntoViewIfNeeded();
           const r = await el().boundingBox();
-          const x = (v) => Math.round((v / width) * 1000) / 10;
-          const y = (v) => Math.round((v / height) * 1000) / 10;
-          console.log(`${a}\t"focus":[${x(r.x - 6)},${y(r.y - 6)},${x(r.width + 12)},${y(r.height + 12)}]`);
+          if (!r) throw new Error(`見えていない要素です: ${a}`);
+          // 少し外側を囲む。画面からはみ出す分は切り落とす
+          const pct = (v, full) => Math.round(Math.min(1, Math.max(0, v / full)) * 1000) / 10;
+          const [l, t] = [pct(r.x - 6, width), pct(r.y - 6, height)];
+          const [w, h] = [pct(r.x + r.width + 6, width) - l, pct(r.y + r.height + 6, height) - t].map((v) => Math.round(v * 10) / 10);
+          console.log(`${a}\t"focus":[${l},${t},${w},${h}]`);
         }
         if (kind === "shot") {
           await page.waitForTimeout(600); // 表示の動きが落ち着くのを待つ

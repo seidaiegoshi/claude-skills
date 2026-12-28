@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { readPlace } = require("../skills/visual-report/references/place.cjs");
+const { readPlace, webUrl } = require("../skills/visual-report/references/place.cjs");
 
 function repo() {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "vr-place-"));
@@ -39,6 +39,33 @@ test("記録が無ければ、近いブランチを推定と明示する", () =>
   assert.deepEqual([p.from, p.guessed], ["main", true]);
 });
 test("main で直接作業しているときと、git の外", () => {
-  assert.deepEqual(readPlace(repo().cwd), { branch: "main" });
+  assert.deepEqual(readPlace(repo().cwd), { url: null, branch: "main", pushed: false, dirty: false });
   assert.equal(readPlace(fs.mkdtempSync(path.join(os.tmpdir(), "vr-none-"))), null);
+});
+test("GitHub の URL を作り、認証情報は写さない", () => {
+  for (const u of ["git@github.com:o/r.git", "https://github.com/o/r", "https://user:secret@github.com/o/r.git", "ssh://git@github.com/o/r.git", "http://local_proxy@127.0.0.1:1234/git/o/r"])
+    assert.equal(webUrl(u), "https://github.com/o/r");
+  assert.equal(webUrl("https://git.example.com/o/r.git"), null);
+  assert.equal(webUrl(null), null);
+});
+test("自分から派生した子ブランチを、切った元と間違えない", () => {
+  const { cwd, git, commit } = repo();
+  git("checkout", "-q", "-b", "feat-a"); commit(); commit();
+  git("checkout", "-q", "-b", "feat-b"); commit(); git("checkout", "-q", "feat-a");
+  git("reflog", "expire", "--expire=now", "--all");
+  const p = readPlace(cwd);
+  assert.deepEqual([p.from, p.guessed, p.ahead], ["main", true, 2]);
+});
+test("途中で切った元を取り込んでも、分かれた所は変わらない", () => {
+  const { cwd, git } = repo();
+  const start = git("rev-parse", "HEAD").slice(0, 7);
+  const add = (f) => { fs.writeFileSync(path.join(cwd, f), f); git("add", "."); git("commit", "-q", "-m", f); };
+  git("checkout", "-q", "-b", "work"); add("a");
+  git("checkout", "-q", "main"); add("b"); git("checkout", "-q", "work"); git("merge", "-q", "--no-edit", "main"); add("c");
+  assert.deepEqual([readPlace(cwd).from, readPlace(cwd).commit], ["main", start]);
+});
+test("未コミットの変更が分かる", () => {
+  const { cwd } = repo();
+  fs.writeFileSync(path.join(cwd, "a"), "a");
+  assert.equal(readPlace(cwd).dirty, true);
 });

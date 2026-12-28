@@ -1,73 +1,130 @@
-/* まとめ図の見た目。配布資料のレジュメのように、上に作業の情報、下に番号つきの項目を並べる。
-   チャットの幅に縮めても読めるよう、最小の文字は 22px にする */
-:root{--paper:#fff;--ink:#1a2420;--sub:#535f58;--line:#c9d1cc;--green:#17563c;--soft:#e6f0e9;--red:#b3301d;--redbg:#fdebe6;--amber:#785000;--gold:#f2c14b}
+/* まとめ図の見た目。色は意味にだけ使う: 赤=問題、黄土=未確認、緑=今回変えた所、紺=決めてほしいこと */
+:root{color-scheme:light dark;--paper:#fff;--ink:#1a1d22;--sub:#565c66;--line:#dadde2;
+--ng:#ab2318;--ng-bg:#fdf0ee;--yet:#7a5200;--chg:#0b6652;--chg-bg:#e2f3ed;
+--ask:#17365f;--ask-ink:#fff;--ask-sub:#cbd8ea;--ask-line:#4b6890;--rec:#fff;--rec-ink:#1a1d22;--rec-sub:#565c66;--badge:#f3c348}
+@media(prefers-color-scheme:dark){:root{--paper:#15171b;--ink:#eceef1;--sub:#abb1bb;--line:#363a42;
+--ng:#ff9d90;--ng-bg:#371d1b;--yet:#ebc168;--chg:#7fd6be;--chg-bg:#17352d;
+--ask:#1b3558;--rec:#2d598f;--rec-ink:#fff;--rec-sub:#dbe6f4}}
 *{box-sizing:border-box;margin:0;padding:0}
-body{width:1080px;background:var(--paper);color:var(--ink);font:400 25px/1.5 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Noto Sans JP","Noto Sans CJK JP","IPAPGothic",sans-serif;word-break:auto-phrase;line-break:strict;overflow-wrap:anywhere}
-main{padding:48px 52px 52px}
-svg{display:block;flex:none}
-small{display:block;font-size:22px;font-weight:400;color:var(--sub);line-height:1.45}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--paper);color:var(--ink);font:15px/1.5 "Hiragino Sans","Yu Gothic UI","Yu Gothic","Noto Sans JP","Noto Sans CJK JP",Meiryo,"IPAPGothic",sans-serif;line-break:strict;word-break:auto-phrase;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:680px;margin:auto;padding:14px 16px 24px;display:flex;flex-direction:column}
 ul,ol{list-style:none}
-header{display:flex;justify-content:space-between;font-size:22px;color:var(--sub)}
-h1{font-size:46px;line-height:1.35;text-wrap:balance;margin:6px 0 24px}
+svg{display:block;flex:none}
+a{color:inherit;text-decoration:underline 1px var(--sub);text-underline-offset:3px}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--chg);outline-offset:2px}
+small{display:block;font-size:13px;line-height:1.45;color:var(--sub)}
+h2{font-size:14px;line-height:1.5}
 
-/* 作業の情報 */
-.place{border-top:4px solid var(--ink);border-bottom:4px solid var(--ink)}
-.place>div{display:grid;grid-template-columns:180px 1fr;padding:11px 0}
-.place>div+div{border-top:1px solid var(--line)}
-.place dt{color:var(--sub);font-size:23px;line-height:1.6}
-.place dd{font-weight:700}
-.cut{display:grid;grid-template-columns:auto 36px 1fr;gap:16px;align-items:center}
-.cut svg{width:36px;height:36px;color:var(--green)}
+/* 表題 */
+.top{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.top b{font-size:15px}
+.top a,.top span{white-space:nowrap}
+h1{font-size:22px;line-height:1.35;text-wrap:balance;margin:2px 0 6px}
+.fin{display:flex;gap:6px;align-items:center;font-weight:700;color:var(--chg);margin-bottom:6px}
+.fin svg{width:18px;height:18px}
+.next{font-size:14px;margin-bottom:6px}
+.meta{font-size:13px;line-height:1.5;color:var(--sub);padding-bottom:9px;border-bottom:2px solid var(--ink)}
 
-/* 番号つきの項目 */
-.item{display:grid;grid-template-columns:180px 1fr;padding:26px 0;border-bottom:1px solid var(--line)}
-.item:last-child{border-bottom:0;padding-bottom:0}
-h2{font-size:25px;line-height:1.4;color:var(--green);padding-right:20px}
-h2 b{display:block;font-size:34px;line-height:1.15}
-.pair{display:grid;grid-template-columns:72px 1fr;row-gap:8px}
-.pair dt{color:var(--sub);font-size:23px;line-height:1.63}
-.pair dd{font-weight:700}
+/* スマホは1列。段の中身をばらして、上から大事な順に並べ替える */
+.col{display:contents}
+.why{order:1}.ng{order:2}.ask{order:3}.yet{order:4}.what{order:5}.tail{order:6}
 
-.steps{display:flex}
-.steps li{flex:1;text-align:center;position:relative;padding:0 5px;font-size:22px;line-height:1.35}
-.steps li+li::before{content:"";position:absolute;height:5px;top:22px;right:calc(50% + 25px);width:calc(100% - 50px);background:var(--green)}
-.steps li.todo::before{background:var(--line)}
-.steps i{width:50px;height:50px;border-radius:50%;margin:0 auto 9px;display:grid;place-items:center;font:700 23px/1 sans-serif;background:var(--green);color:#fff}
-.steps i svg{width:28px;height:28px}
-.steps .now{font-weight:700}
-.steps .now i{background:var(--gold);color:var(--ink);box-shadow:0 0 0 6px #f2c14b66}
-.steps .todo{color:var(--sub)}
-.steps .todo i{background:var(--paper);color:var(--sub);border:4px solid var(--line)}
+.why dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;padding:9px 0}
+.why dt{color:var(--sub);font-size:14px;line-height:22px}
+.why dd:first-of-type{font-weight:700}
+/* 進み具合 */
+.prog{padding-bottom:12px}
+.prog ol{display:flex;gap:3px}
+.prog li{flex:1;height:6px;background:var(--line)}
+.prog .done{background:var(--sub)}
+.prog .now{background:var(--ink);height:10px;margin-top:-2px}
+.prog li span{display:none}
+.prog p{font-size:14px;margin-top:5px}
+.prog p{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.prog p span{color:var(--sub);font-size:13px}
 
-.changes{display:grid;gap:14px}
-.changes li{display:flex;gap:16px;font-weight:700}
-.changes svg{width:36px;height:36px;color:var(--green)}
+/* 問題 */
+.ng{border-radius:6px;background:var(--ng-bg);padding:9px 12px 10px;margin-bottom:8px}
+.ng h2,.yet h2{display:flex;justify-content:space-between}
+.ng h2{color:var(--ng)}
+.mark li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 8px;margin-top:4px}
+.mark svg{width:18px;height:18px;margin-top:2px}
+.ng li{font-weight:700}.ng small{font-weight:400}.ng svg{color:var(--ng)}
 
-.cmp{display:grid;grid-template-columns:1fr 36px 1fr;gap:14px;align-items:center}
-.cmp>svg{width:36px;height:36px;color:var(--green)}
-.side{align-self:start}
-.side em{font-style:normal;font-size:22px;color:var(--sub)}
-.side.after em{color:var(--green);font-weight:700}
-.side p{font-weight:700}
-.shot{position:relative;margin-top:10px;border:2px solid var(--line);border-radius:6px;overflow:hidden}
-.shot img{display:block;width:100%}
-.shot u{position:absolute;border:5px solid var(--gold);border-radius:6px}
+/* 決めてほしいこと: 紙面でいちばん強い面 */
+.ask{background:var(--ask);color:var(--ask-ink);padding:10px 12px 12px;border-radius:6px}
+.ask h2{display:flex;justify-content:space-between;color:var(--ask-sub);font-size:13px}
+.ask h2 span{font-weight:400}
+.q{font-size:18px;line-height:1.4;font-weight:700;text-wrap:pretty;margin:1px 0 7px}
+.ask ol li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:0 8px;padding:6px 10px;border-radius:4px}
+.ask ol li+li{margin-top:2px}
+.ask ol li:last-child:not(.rec){padding-bottom:0}
+.ask li>b{font-size:15px}
+.rest{border-top:1px solid var(--ask-line);margin-top:9px;padding-top:7px;font-size:13px;line-height:1.45;color:var(--ask-sub)}
+.ask small{color:var(--ask-sub)}
+.ask .rec{background:var(--rec);color:var(--rec-ink);font-weight:700}
+.ask .rec small{color:var(--rec-sub);font-weight:400}
+.ask i{font-style:normal;font-size:13px;line-height:1.4;font-weight:700;background:var(--badge);color:#1a1d22;padding:1px 7px;border-radius:3px;margin-left:8px;white-space:nowrap}
 
-.checks>div{display:grid;grid-template-columns:150px 1fr;padding:12px 16px;border-left:8px solid var(--green)}
-.checks>div+div{margin-top:12px}
-.checks .ng{border-color:var(--red);background:var(--redbg)}
-.checks .yet{border-color:var(--gold)}
-.checks h3{font-size:23px;line-height:1.63;color:var(--green)}
-.checks .ng h3{color:var(--red)}.checks .yet h3{color:var(--amber)}
-.checks li{font-weight:700}.checks li+li{margin-top:8px}
-.checks .ng small{color:var(--ink)}
+.yet{padding:11px 0 11px}
+.yet h2,.yet svg{color:var(--yet)}
 
-.notes li{padding-left:1em;text-indent:-1em}.notes li::before{content:"・"}
+/* 変えたこと・しくみなど */
+.block{border-top:1px solid var(--line);padding:9px 0 11px}
+.block h2{display:flex;justify-content:space-between;margin-bottom:3px}
+.block h2 span{font-weight:400;font-size:13px;color:var(--chg);display:flex;align-items:center;gap:5px}
+.block h2 span::before{content:"";width:11px;height:11px;background:var(--chg-bg);border:1.5px solid var(--chg)}
+.items li+li{margin-top:5px}
+.flow li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:0 12px;align-items:center;border:1px solid var(--line);padding:5px 10px;border-radius:4px}
+.flow li+li{margin-top:14px}
+.flow li+li::before,.flow li+li::after{content:"";position:absolute;left:22px}
+.flow li+li::before{top:-14px;height:11px;border-left:1.5px solid var(--sub)}
+.flow li+li::after{top:-10px;width:6px;height:6px;margin-left:-2.6px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.flow .chg{background:var(--chg-bg);border:1.5px solid var(--chg);font-weight:700}
+.flow small{font-weight:400}.flow .chg small{color:var(--ink)}
+.shots{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;gap:5px 14px}
+.shot{display:grid;grid-row:span 2;grid-template-rows:subgrid;align-items:start;font-size:14px}
+.shot b{display:block;font-size:13px;color:var(--sub)}
+.shot.after b{color:var(--chg)}
+.shot.after p{font-weight:700}
+.shot summary{display:block}
+.pic{position:relative;display:block;border:1px solid var(--line);cursor:zoom-in}
+.pic img{display:block;width:100%}
+.pic u{position:absolute;border:2.5px solid #0b6652;outline:1.5px solid #fff}
+.shot summary small{text-decoration:underline;text-underline-offset:3px;margin-top:3px}
+.shot:has([open]){grid-column:1/-1}
+.shot [open] .pic{cursor:zoom-out}
+.shot [open] small{display:none}
+summary{list-style:none;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+.ok svg{color:var(--chg)}
+.more summary>span{display:inline-block;font-size:13px;color:var(--sub);text-decoration:underline;text-underline-offset:3px;margin:4px 0 0 26px}
+.more summary>span::after{content:" ＋"}.more[open] summary>span::after{content:" −"}
+.more[open] summary>ul{display:none}
+.notes li,.rest li{position:relative;padding-left:14px}
+.notes li::before,.rest li::before{content:"";position:absolute;left:3px;top:.65em;width:4px;height:4px;border-radius:50%;background:currentColor}
+.why dd,.shot p,.items li,.mark li>div,.notes li,small{text-wrap:pretty}
+/* 文節で改行できないブラウザ（Safari など）では、せめて読点で改行する */
+@supports not (word-break:auto-phrase){h1,.q,.why dd{word-break:keep-all}}
+@media(prefers-color-scheme:dark){.pic img{filter:brightness(.82)}}
 
-.ask{background:var(--soft);border-radius:12px;padding:20px 22px}
-.ask>p{font-size:30px;font-weight:700;line-height:1.4}
-.ask ol{margin-top:14px;display:grid;gap:10px}
-.ask li{background:var(--paper);border:2px solid var(--line);border-radius:8px;padding:12px 16px;font-weight:700}
-.ask .rec{border-color:var(--green)}
-.ask em{font-style:normal;font-size:22px;background:var(--gold);border-radius:6px;padding:1px 10px;margin-left:12px;white-space:nowrap}
-.ask>small{margin-top:12px}
+/* PC は2段。左に「何のために何を変えたか」、右に「何が残り、何を決めるか」 */
+@media(min-width:800px){
+main{padding:24px 36px 30px}
+h1{font-size:28px}
+main.two{max-width:1100px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px;align-items:start}
+.two header,.two .ng.many{grid-column:1/-1}
+.two .col{display:flex;flex-direction:column;min-width:0}
+.two .right{padding-top:12px}
+.two .ng.many{order:0;margin-top:12px}
+.ng.many ul{columns:2;column-gap:32px}.ng.many li{break-inside:avoid}
+.meta span{display:inline-block;margin-right:18px}.meta br{display:none}
+.prog li{height:auto;background:none;border-top:6px solid var(--line);font-size:13px;line-height:1.35;padding:4px 4px 0 0;color:var(--sub)}
+.prog .done{background:none;border-color:var(--sub)}
+.prog .now{background:none;border-color:var(--ink);border-top-width:10px;height:auto;margin-top:-4px;font-weight:700;color:var(--ink)}
+.prog li span{display:block}
+.prog p{display:none}
+}
+/* 中身を常に開いて見せられるブラウザだけ、PC で最初から開く */
+@supports selector(::details-content){@media(min-width:800px){.more::details-content{content-visibility:visible;height:auto}.more summary{display:none}}}
