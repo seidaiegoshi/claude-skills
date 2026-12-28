@@ -1,22 +1,28 @@
 #!/usr/bin/env node
 // 中身（JSON）から、セッションの「まとめ図」を1枚の PNG にする。
-// 使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]
+// 使い方: node build.cjs <中身.json> [--repo <作業しているリポジトリ>] [--out-dir <フォルダ>]
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { spawnSync } = require("node:child_process");
 const { shoot } = require("./browser.cjs");
+const { readPlace } = require("./place.cjs");
 
 const argv = process.argv.slice(2);
 const src = argv[0];
-const i = argv.indexOf("--out-dir");
 const stop = (lines) => {
   console.error([].concat(lines).join("\n"));
   process.exit(1);
 };
-if (!src || src.startsWith("--") || (i !== -1 && !argv[i + 1])) stop("使い方: node build.cjs <中身.json> [--out-dir <フォルダ>]");
-const outDir = path.resolve(i === -1 ? path.join(os.homedir(), ".cache", "visual-reports") : argv[i + 1]);
+const option = (name, otherwise) => {
+  const at = argv.indexOf(name);
+  if (at !== -1 && !argv[at + 1]) stop(`${name} の値が無い`);
+  return path.resolve(at === -1 ? otherwise : argv[at + 1]);
+};
+if (!src || src.startsWith("--")) stop("使い方: node build.cjs <中身.json> [--repo <フォルダ>] [--out-dir <フォルダ>]");
+const outDir = option("--out-dir", path.join(os.homedir(), ".cache", "visual-reports"));
+const repo = option("--repo", ".");
 const base = path.dirname(path.resolve(src));
 let data;
 try {
@@ -57,9 +63,15 @@ const items = (v, at, max, noteNeeded) => {
 
 str(data.project, "project（どの作業場所か）", 30);
 str(data.title, "title（いまどうなったかの1文）", 45);
+need(data.issue !== undefined, "issue が無い（対応する Issue が無ければ null と書く）");
+if (data.issue) {
+  need(Number.isInteger(data.issue.number), "issue.number は番号（整数）");
+  str(data.issue.title, "issue.title", 40);
+}
+need(data.pr === undefined || Number.isInteger(data.pr), "pr は番号（整数）");
 if (data.purpose) {
-  str(data.purpose.problem, "purpose.problem（困っていたこと）", 50);
-  str(data.purpose.goal, "purpose.goal（目指すこと）", 50);
+  str(data.purpose.problem, "purpose.problem（課題）", 50);
+  str(data.purpose.goal, "purpose.goal（目的）", 50);
 }
 if (data.steps !== undefined) {
   const s = list(data.steps);
@@ -72,13 +84,11 @@ if (data.steps !== undefined) {
   const order = s.map((x) => ["done", "now", "todo"].indexOf(x?.state));
   need(order.every((x, n) => !n || x >= order[n - 1]), "steps は done → now → todo の順に並べる");
 }
-const r = data.result || {};
-need(!!r.points !== !!(r.before || r.after), "result は points か、before と after の組の、どちらか1つ");
-if (r.points) {
-  need(list(r.points).length >= 1, "result.points は1〜4個");
-  items(r.points, "result.points", 4);
-  list(r.points).forEach((x, n) => need(Object.hasOwn(ICONS, x?.icon || "check"), `result.points[${n}].icon は ${Object.keys(ICONS).join("・")} のどれか`));
-} else {
+need(list(data.changes).length >= 1, "changes（変更内容）が無い（1〜6個）");
+items(data.changes, "changes", 6);
+list(data.changes).forEach((x, n) => need(Object.hasOwn(ICONS, x?.icon || "check"), `changes[${n}].icon は ${Object.keys(ICONS).join("・")} のどれか`));
+const r = data.result;
+if (r) {
   for (const k of ["before", "after"]) {
     const d = r[k] || {};
     str(d.text, `result.${k}.text`, 50);
@@ -119,7 +129,6 @@ if (list(c.ng).length && data.done) console.warn("注意: 失敗・注意があ�
 const esc = (v) => String(v).replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x]);
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
 const small = (v) => (v ? `<small>${esc(v)}</small>` : "");
-const block = (title, inner) => `<section><h2>${title}</h2>${inner}</section>`;
 const side = (k, name) => {
   const d = r[k];
   const img = d.image && `data:${MIME[path.extname(d.image).toLowerCase()]};base64,${fs.readFileSync(path.resolve(base, d.image)).toString("base64")}`;
@@ -128,33 +137,47 @@ const side = (k, name) => {
   return `<div class="side ${k}"><em>${name}</em><p>${esc(d.text)}</p>${img ? `<div class="shot"><img src="${img}">${box}</div>` : ""}${d.missing ? small(`画面は撮れず: ${d.missing}`) : ""}</div>`;
 };
 const check = (k, name) =>
-  list(c[k]).length
-    ? `<section class="${k}"><h3><b>${c[k].length}</b>${name}</h3><ul>${c[k].map((x) => `<li>${esc(x.text)}${small(x.note)}</li>`).join("")}</ul></section>`
-    : "";
+  list(c[k]).length ? `<div class="${k}"><h3>${name} ${c[k].length}</h3><ul>${c[k].map((x) => `<li>${esc(x.text)}${small(x.note)}</li>`).join("")}</ul></div>` : "";
+// 切った元 → いまのブランチ
+const branchRow = () => {
+  const p = readPlace(repo);
+  if (!p) return null;
+  if (!p.branch) return "なし（特定のコミットを直接開いている）";
+  const here = `<div>${esc(p.branch)}${p.ahead === undefined ? "" : small(`ここまで ${p.ahead} コミット`)}</div>`;
+  if (!p.from) return here;
+  return `<div class="cut"><div>${esc(p.from)}${p.guessed ? "（推定）" : ""}${p.commit ? small(`${p.date} の ${p.commit} から`) : ""}</div>${icon("arrow")}${here}</div>`;
+};
 const now = new Date();
 const two = (n) => String(n).padStart(2, "0");
-const parts = [
-  `<header><p><b>${esc(data.project)}</b><span>${now.getMonth() + 1}/${now.getDate()} ${two(now.getHours())}:${two(now.getMinutes())} 時点</span></p><h1>${esc(data.title)}</h1></header>`,
-  data.purpose &&
-    block("このセッションの目的", `<div class="why"><div><small>困っていたこと</small>${esc(data.purpose.problem)}</div>${icon("arrow")}<div><small>目指すこと</small>${esc(data.purpose.goal)}</div></div>`),
-  data.steps &&
-    block("ここまでの流れ", `<ol class="steps">${data.steps.map((x, n) => `<li class="${x.state}"><i>${x.state === "done" ? icon("check") : n + 1}</i>${esc(x.text)}</li>`).join("")}</ol>`),
-  block(
-    "今回の結果",
-    r.points
-      ? `<div class="points${r.points.length === 1 ? " one" : ""}">${r.points.map((x) => `<div>${icon(x.icon || "check")}<p>${esc(x.text)}${small(x.note)}</p></div>`).join("")}</div>`
-      : `<div class="cmp">${side("before", "前")}${icon("arrow")}${side("after", "後")}</div>`,
-  ),
-  block("確認の状況", `<div class="checks${list(c.ng).length > 2 ? " many" : ""}">${check("ng", "失敗・注意")}${check("ok", "確認済み")}${check("yet", "未確認")}</div>`),
-  list(data.notes).length && block("知っておいてほしいこと", `<ul class="notes">${data.notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`),
-  data.decision
-    ? `<section class="end"><h2>決めてほしいこと</h2><p>${esc(data.decision.question)}</p><div class="opts">${data.decision.options
-        .map((x) => `<div${x.recommended ? ' class="rec"' : ""}>${x.recommended ? "<em>おすすめ</em>" : ""}<b>${esc(x.label)}</b>${esc(x.effect)}</div>`)
-        .join("")}</div>${data.decision.rest ? small(`ほかに ${data.decision.rest} 件。返事のあとに1つずつ聞きます`) : ""}</section>`
-    : `<section class="end done"><h2>あなたの対応は不要です</h2><p>${esc(data.done)}</p></section>`,
+const place = [
+  ["プロジェクト", esc(data.project)],
+  ["Issue", data.issue ? `#${data.issue.number} ${esc(data.issue.title)}` : "なし"],
+  ["ブランチ", branchRow()],
+  ["PR", data.pr && `#${data.pr}`],
 ];
+const sections = [
+  ["目的と課題", data.purpose && `<dl class="pair"><dt>目的</dt><dd>${esc(data.purpose.goal)}</dd><dt>課題</dt><dd>${esc(data.purpose.problem)}</dd></dl>`],
+  ["ここまでの流れ", data.steps && `<ol class="steps">${data.steps.map((x, n) => `<li class="${x.state}"><i>${x.state === "done" ? icon("check") : n + 1}</i>${esc(x.text)}</li>`).join("")}</ol>`],
+  ["変更内容", `<ul class="changes">${data.changes.map((x) => `<li>${icon(x.icon || "check")}<div>${esc(x.text)}${small(x.note)}</div></li>`).join("")}</ul>`],
+  ["前と後", r && `<div class="cmp">${side("before", "前")}${icon("arrow")}${side("after", "後")}</div>`],
+  ["確認の状況", `<div class="checks">${check("ng", "失敗・注意")}${check("ok", "確認済み")}${check("yet", "未確認")}</div>`],
+  ["知っておいてほしいこと", list(data.notes).length && `<ul class="notes">${data.notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`],
+  [
+    "決めてほしいこと",
+    data.decision
+      ? `<div class="ask"><p>${esc(data.decision.question)}</p><ol>${data.decision.options
+          .map((x) => `<li${x.recommended ? ' class="rec"' : ""}>${esc(x.label)}${x.recommended ? "<em>おすすめ</em>" : ""}${small(x.effect)}</li>`)
+          .join("")}</ol>${data.decision.rest ? small(`ほかに ${data.decision.rest} 件。返事のあとに1つずつ聞きます`) : ""}</div>`
+      : `<strong>なし（対応は不要です）</strong>${small(data.done)}`,
+  ],
+].filter(([, inner]) => inner);
+const body = [
+  `<header><span>まとめ図</span><span>${now.getMonth() + 1}/${now.getDate()} ${two(now.getHours())}:${two(now.getMinutes())} 時点</span></header><h1>${esc(data.title)}</h1>`,
+  `<dl class="place">${place.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`,
+  ...sections.map(([title, inner], n) => `<section class="item"><h2><b>${n + 1}</b>${title}</h2><div>${inner}</div></section>`),
+].join("");
 const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><style>${css}</style><body><main>${parts.filter(Boolean).join("")}</main></body></html>`;
+const html = `<!doctype html><html lang="ja"><meta charset="utf-8"><style>${css}</style><body><main>${body}</main></body></html>`;
 
 // ---- 保存 ----
 // 画面の写しが入ることがある。うっかりコミットされる場所には置かない
@@ -171,7 +194,7 @@ shoot(html, 1080).then(
   ({ png, height }) => {
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(out, png, { mode: 0o600 });
-    if (height > 2200) console.warn(`注意: 縦に長く（${height}）、縮むと読みにくくなります。文を短くするか、済んだことをまとめてください。失敗は省かないこと`);
+    if (height > 2400) console.warn(`注意: 縦に長く（${height}）、縮むと読みにくくなります。文を短くするか、済んだことをまとめてください。失敗は省かないこと`);
     // この行は hooks/remind.cjs が「作った」の目印にしている
     console.log(`まとめ図を作成: ${out}（${Math.round(png.length / 1024)}KB）`);
     // 丸括弧はそのままだと Markdown のリンクが途中で切れる

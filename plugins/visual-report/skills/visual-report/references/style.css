@@ -1,71 +1,73 @@
-/* まとめ図の見た目。チャットの幅に縮めても読めるよう、最小の文字は 22px にする */
-:root{--bg:#e9efe9;--card:#fff;--ink:#17251d;--sub:#4d5b52;--green:#17563c;--soft:#d3e5d8;--line:#c3cfc6;--red:#b3301d;--redbg:#fbe3dc;--amber:#785000;--amberbg:#fbeac0;--gold:#f2c14b}
+/* まとめ図の見た目。配布資料のレジュメのように、上に作業の情報、下に番号つきの項目を並べる。
+   チャットの幅に縮めても読めるよう、最小の文字は 22px にする */
+:root{--paper:#fff;--ink:#1a2420;--sub:#535f58;--line:#c9d1cc;--green:#17563c;--soft:#e6f0e9;--red:#b3301d;--redbg:#fdebe6;--amber:#785000;--gold:#f2c14b}
 *{box-sizing:border-box;margin:0;padding:0}
-body{width:1080px;background:var(--bg);color:var(--ink);font:400 25px/1.45 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Noto Sans JP","Noto Sans CJK JP","IPAPGothic",sans-serif;word-break:auto-phrase;line-break:strict;overflow-wrap:anywhere}
-main{padding:44px 48px 48px;display:flex;flex-direction:column;gap:34px}
+body{width:1080px;background:var(--paper);color:var(--ink);font:400 25px/1.5 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Noto Sans JP","Noto Sans CJK JP","IPAPGothic",sans-serif;word-break:auto-phrase;line-break:strict;overflow-wrap:anywhere}
+main{padding:48px 52px 52px}
 svg{display:block;flex:none}
-small{display:block;font-size:22px;color:var(--sub);line-height:1.4}
-header p{display:flex;justify-content:space-between;font-size:23px;color:var(--sub);margin-bottom:12px}
-header p b{color:var(--green)}
-h1{font-size:50px;line-height:1.3;text-wrap:balance}
-h2{font-size:27px;margin-bottom:14px;color:var(--green)}
+small{display:block;font-size:22px;font-weight:400;color:var(--sub);line-height:1.45}
+ul,ol{list-style:none}
+header{display:flex;justify-content:space-between;font-size:22px;color:var(--sub)}
+h1{font-size:46px;line-height:1.35;text-wrap:balance;margin:6px 0 24px}
 
-.why{display:grid;grid-template-columns:1fr 54px 1fr;align-items:center;gap:14px}
-.why svg{width:54px;height:54px;color:var(--green)}
-.why div{font-weight:700;font-size:27px}
-.why small{font-weight:400}
+/* 作業の情報 */
+.place{border-top:4px solid var(--ink);border-bottom:4px solid var(--ink)}
+.place>div{display:grid;grid-template-columns:180px 1fr;padding:11px 0}
+.place>div+div{border-top:1px solid var(--line)}
+.place dt{color:var(--sub);font-size:23px;line-height:1.6}
+.place dd{font-weight:700}
+.cut{display:grid;grid-template-columns:auto 36px 1fr;gap:16px;align-items:center}
+.cut svg{width:36px;height:36px;color:var(--green)}
 
-.steps{display:flex;list-style:none}
-.steps li{flex:1;text-align:center;position:relative;padding:0 8px;font-size:23px;line-height:1.35}
-.steps li+li::before{content:"";position:absolute;height:6px;top:27px;right:calc(50% + 30px);width:calc(100% - 60px);background:var(--green)}
+/* 番号つきの項目 */
+.item{display:grid;grid-template-columns:180px 1fr;padding:26px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0;padding-bottom:0}
+h2{font-size:25px;line-height:1.4;color:var(--green);padding-right:20px}
+h2 b{display:block;font-size:34px;line-height:1.15}
+.pair{display:grid;grid-template-columns:72px 1fr;row-gap:8px}
+.pair dt{color:var(--sub);font-size:23px;line-height:1.63}
+.pair dd{font-weight:700}
+
+.steps{display:flex}
+.steps li{flex:1;text-align:center;position:relative;padding:0 5px;font-size:22px;line-height:1.35}
+.steps li+li::before{content:"";position:absolute;height:5px;top:22px;right:calc(50% + 25px);width:calc(100% - 50px);background:var(--green)}
 .steps li.todo::before{background:var(--line)}
-.steps i{width:60px;height:60px;border-radius:50%;margin:0 auto 10px;display:grid;place-items:center;font:700 26px/1 sans-serif;background:var(--green);color:#fff}
-.steps i svg{width:34px;height:34px}
-.steps .now i{background:var(--gold);color:var(--ink);box-shadow:0 0 0 7px #f2c14b66}
+.steps i{width:50px;height:50px;border-radius:50%;margin:0 auto 9px;display:grid;place-items:center;font:700 23px/1 sans-serif;background:var(--green);color:#fff}
+.steps i svg{width:28px;height:28px}
 .steps .now{font-weight:700}
-.steps .todo i{background:var(--bg);color:var(--sub);border:4px solid var(--line)}
+.steps .now i{background:var(--gold);color:var(--ink);box-shadow:0 0 0 6px #f2c14b66}
 .steps .todo{color:var(--sub)}
+.steps .todo i{background:var(--paper);color:var(--sub);border:4px solid var(--line)}
 
-.cmp{display:grid;grid-template-columns:1fr 54px 1fr;align-items:center;gap:12px}
-.cmp>svg{width:54px;height:54px;color:var(--green)}
-.side{background:var(--card);border-radius:20px;padding:20px;align-self:stretch}
-.side.after{background:var(--green);color:#fff}
-.side p{font-size:28px;font-weight:700;line-height:1.4}
-.side em{font-style:normal;font-size:22px;display:block;margin-bottom:4px;opacity:.85}
-.side small{color:inherit;margin-top:8px}
-.shot{position:relative;border:2px solid var(--line);margin-top:14px;border-radius:10px;overflow:hidden}
+.changes{display:grid;gap:14px}
+.changes li{display:flex;gap:16px;font-weight:700}
+.changes svg{width:36px;height:36px;color:var(--green)}
+
+.cmp{display:grid;grid-template-columns:1fr 36px 1fr;gap:14px;align-items:center}
+.cmp>svg{width:36px;height:36px;color:var(--green)}
+.side{align-self:start}
+.side em{font-style:normal;font-size:22px;color:var(--sub)}
+.side.after em{color:var(--green);font-weight:700}
+.side p{font-weight:700}
+.shot{position:relative;margin-top:10px;border:2px solid var(--line);border-radius:6px;overflow:hidden}
 .shot img{display:block;width:100%}
-.shot u{position:absolute;border:5px solid var(--gold);border-radius:8px}
-.points{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.points.one{grid-template-columns:1fr}
-.points div{background:var(--card);border-radius:20px;padding:20px;display:flex;gap:18px;align-items:center}
-.points svg{width:58px;height:58px;color:var(--green)}
-.points p{font-size:27px;font-weight:700;line-height:1.35}
-.points small{font-weight:400;margin-top:4px}
+.shot u{position:absolute;border:5px solid var(--gold);border-radius:6px}
 
-.checks{display:flex;gap:14px;align-items:stretch}
-.checks section{flex:1;border-radius:20px;padding:18px 20px;background:var(--soft)}
-.checks .ng{background:var(--redbg)}.checks .yet{background:var(--amberbg)}
-.checks h3{display:flex;align-items:baseline;gap:10px;font-size:25px;color:var(--green);margin-bottom:6px}
+.checks>div{display:grid;grid-template-columns:150px 1fr;padding:12px 16px;border-left:8px solid var(--green)}
+.checks>div+div{margin-top:12px}
+.checks .ng{border-color:var(--red);background:var(--redbg)}
+.checks .yet{border-color:var(--gold)}
+.checks h3{font-size:23px;line-height:1.63;color:var(--green)}
 .checks .ng h3{color:var(--red)}.checks .yet h3{color:var(--amber)}
-.checks h3 b{font-size:50px;line-height:1.1}
-.checks ul{list-style:none}
-.checks li{padding:9px 0;font-weight:700;font-size:24px;line-height:1.4}
-.checks li small{font-weight:400;color:var(--ink)}
+.checks li{font-weight:700}.checks li+li{margin-top:8px}
+.checks .ng small{color:var(--ink)}
 
-/* 失敗が多いときは横幅いっぱいに広げ、縦に伸びすぎないようにする */
-.checks.many{flex-wrap:wrap}.checks.many .ng{flex-basis:100%}.checks.many .ng ul{columns:2;column-gap:28px}.checks.many .ng li{break-inside:avoid}
+.notes li{padding-left:1em;text-indent:-1em}.notes li::before{content:"・"}
 
-.notes{padding-left:1.2em}.notes li{padding:3px 0}
-.notes li::marker{color:var(--green)}
-
-.end{background:var(--green);color:#fff;border-radius:24px;padding:28px 30px}
-.end h2{color:var(--gold);margin-bottom:4px}
-.end>p{font-size:34px;font-weight:700;line-height:1.4}
-.opts{display:flex;gap:14px;margin-top:20px}
-.opts div{flex:1;background:#ffffff1c;border-radius:16px;padding:18px;font-size:23px}
-.opts b{display:block;font-size:27px;line-height:1.35;margin-bottom:6px}
-.opts .rec{background:#fff;color:var(--ink)}
-.opts em{font-style:normal;font-weight:700;font-size:22px;background:var(--gold);color:var(--ink);border-radius:8px;padding:2px 12px;display:inline-block;margin-bottom:8px}
-.end small{color:#fff;margin-top:14px}
-.end.done{background:var(--soft);color:var(--ink)}.end.done h2{color:var(--green)}.end.done>p{font-size:28px}
+.ask{background:var(--soft);border-radius:12px;padding:20px 22px}
+.ask>p{font-size:30px;font-weight:700;line-height:1.4}
+.ask ol{margin-top:14px;display:grid;gap:10px}
+.ask li{background:var(--paper);border:2px solid var(--line);border-radius:8px;padding:12px 16px;font-weight:700}
+.ask .rec{border-color:var(--green)}
+.ask em{font-style:normal;font-size:22px;background:var(--gold);border-radius:6px;padding:1px 10px;margin-left:12px;white-space:nowrap}
+.ask>small{margin-top:12px}
