@@ -1183,9 +1183,10 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'session-log' }, async $ => {
-    await openPane($)
+    // ペインを描けない画面(スマホのアプリなど)では開いた扱いになるだけで何も出ないので、開いたとは言わない
+    const { isPlaced } = await openPane($)
 
-    return { text: '指示の履歴を開きました。' }
+    return { text: isPlaced ? '指示の履歴を開きました。' : 'この画面では指示の履歴のペインを表示できません。' }
   })
 
   on('prompt.submit', async ($, e, next) => {
