@@ -1,10 +1,9 @@
 # claude-skills
 
-Claude Code 用の自作プラグイン置き場。プラグインは 2 つあり、互いに独立している。
+Claude Code 用の自作プラグイン置き場。いまは次の 1 つを置いている。
 
 | プラグイン | 種類 | 何をするか |
 |---|---|---|
-| [`visual-report`](#visual-report) | スキル 1 本 | **終わった作業が見て分かる。** 完了報告を、めくって分かるスライドのような画面にし、押して開けるリンクで渡す |
 | [`session-log`](plugins/session-log/README.md) | mod(画面の拡張) | **いま何をしているかを見失わない。** 指示の履歴・git の状態・週の利用枠を、入力欄の上の帯とペインに出す |
 
 ## 導入
@@ -14,26 +13,15 @@ claude plugin marketplace add seidaiegoshi/claude-skills
 ```
 
 ```bash
-claude plugin install visual-report@claude-skills
-```
-
-```bash
 claude plugin install session-log@claude-skills
 ```
 
-要るほうだけ入れればよい。Claude Code の対話セッションからは `/plugin marketplace add seidaiegoshi/claude-skills` →
+Claude Code の対話セッションからは `/plugin marketplace add seidaiegoshi/claude-skills` →
 `/plugin install session-log@claude-skills` でも同じ。反映には再起動が要る。
 
-入ったかどうかは次で分かる。
-
-- `visual-report`: スキル一覧に `visual-report:visual-report` と並ぶ
-- `session-log`: 入力欄の上に帯が出て、`/session-log` でペインが開く
+入ると、入力欄の上に帯が出て、`/session-log` でペインが開く。
 
 ## 更新
-
-```bash
-claude plugin update visual-report@claude-skills
-```
 
 ```bash
 claude plugin update session-log@claude-skills
@@ -61,20 +49,6 @@ claude plugin uninstall session-log@claude-skills && claude plugin install sessi
 
 ターミナルで入れたプラグインは claude.ai のアカウントには入らない。デスクトップアプリでも使うなら、
 claude.ai 側にも登録する。
-
-## visual-report
-
-ファイルを変える作業が終わったとき（判断待ちで止まるときも）に、報告の HTML を 1 ファイル作り、チャットに
-押して開けるリンクを出す（ブラウザは勝手に開かない。クラウドではファイルの添付で渡す）。
-小さな変更では 2〜3 画面の短い版になる。質問への回答や調査だけの会話では作らない。手順は
-[SKILL.md](plugins/visual-report/skills/visual-report/SKILL.md) に書いてある。
-
-- 1 画面に 1 つのことだけを出す。背景と課題・できること・前と後・実際の画面・裏側・確認・知っておいてほしいこと・
-  決めてほしいこと から、要る画面だけを使う
-- 開いたときは止まっていて、←→ でめくる（動きは出ない）。▶ かスペースを押すと、動きつきで自動で進み、最後の画面で止まる
-- ↑↓ で自動再生の速さを変える（0.5〜3 倍。次の報告にも引き継ぐ）
-- 出力先は `~/.cache/visual-reports/`。外部への通信はなく、Artifact としても公開しない。自動では消えない
-- Node が要る。画面の撮影には Playwright も要り、無いときは「撮れなかった」と報告に出る
 
 ## session-log
 
